@@ -1,6 +1,6 @@
 """Map raw/messy column names to standard schema fields."""
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, List
 import anthropic
 from backend.config import ANTHROPIC_API_KEY, LLM_MODEL
 
@@ -12,9 +12,9 @@ STANDARD_FIELD_ALIASES: Dict[str, Dict[str, List[str]]] = {
         "sku_id":          ["รหัสสินค้า", "sku", "sku_id", "product_code", "item_code", "รหัส"],
         "product_name":    ["ชื่อสินค้า", "product_name", "item_name", "description", "สินค้า"],
         "quantity_sold":   ["จำนวนขาย", "qty", "quantity", "quantity_sold", "จำนวน", "qty_sold"],
-        "sales_amount":    ["ยอดขาย", "sales", "revenue", "amount", "total", "sales_amount", "ยอด"],
+        "sales_amount":    ["ยอดขาย", "sales", "revenue", "net_sales", "net_revenue", "total_sales", "sales_total", "amount", "total", "sales_amount", "ยอด"],
         "cost_amount":     ["ต้นทุน", "cost", "cogs", "cost_amount", "ต้นทุนขาย"],
-        "discount":        ["ส่วนลด", "discount", "disc"],
+        "discount":        ["ส่วนลด", "discount_amount", "discount", "disc"],
         "vat":             ["ภาษี", "vat", "tax", "vat_amount"],
         "customer_id":     ["ลูกค้า", "customer", "customer_id", "cust_id"],
         "payment_method":  ["วิธีชำระ", "payment_method", "payment_type", "cash_card"],
@@ -43,6 +43,9 @@ STANDARD_FIELD_ALIASES: Dict[str, Dict[str, List[str]]] = {
         "unit_cost":       ["ต้นทุนต่อหน่วย", "unit_cost", "cost_per_unit"],
         "beginning_stock": ["สต็อกต้น", "beginning", "opening_stock", "begin_qty"],
         "ending_stock":    ["สต็อกปลาย", "ending", "closing_stock", "end_qty"],
+        "branch_id":       ["สาขา", "branch", "branch_code", "รหัสสาขา"],
+        "transfer_in":     ["รับโอน", "transfers_in", "transfer_in_qty"],
+        "transfer_out":    ["โอนออก", "transfers_out", "transfer_out_qty"],
         "warehouse":       ["คลัง", "warehouse", "location", "store"],
     },
     "coa": {
@@ -63,52 +66,75 @@ STANDARD_FIELD_ALIASES: Dict[str, Dict[str, List[str]]] = {
 }
 
 
-def map_columns_rule_based(
-    file_type: str, raw_columns: List[str]
-) -> List[Dict]:
-    """
-    Fast rule-based column mapping using alias lists.
-    Returns list of {raw_column, standard_field, confidence, source}.
-    """
+def _header(name: str) -> str:
+    """Treat case, whitespace, and ordinary column separators as presentation."""
+    return re.sub(r"[\s_./-]+", " ", name.strip().casefold()).strip()
+
+
+def _match(raw: str, field: str, aliases: List[str]):
+    """Return (confidence, alias preference) for a semantic header match."""
+    if raw == _header(field):
+        return 1.0, 0
+    names = [_header(alias) for alias in aliases]
+    if raw in names:
+        return 0.98, -names.index(raw)
+
+    # A currency/unit suffix is common in ERP exports. Keep other qualifiers
+    # meaningful: return_amount and sales_amount are different measures.
+    base = re.sub(r"\s*[(\[]?(thb|baht|บาท|usd|eur|cny)[)\]]?$", "", raw).strip()
+    if base and base != raw:
+        if base == _header(field):
+            return 0.95, 0
+        if base in names:
+            return 0.93, -names.index(base)
+    return 0.0, 0
+
+
+def _unique_targets(mappings, file_type=None):
+    """Assign each target once, including for mappings saved by older versions."""
+    winners = {}
+    aliases = STANDARD_FIELD_ALIASES.get(file_type, {})
+    for mapping in mappings:
+        raw = mapping["raw_column"]
+        field = mapping["standard_field"]
+        if not field or field == "unknown":
+            continue
+        header = _header(raw)
+        semantic_score, alias_order = _match(header, field, aliases.get(field, []))
+        # Persisted manual choices with a unique target are preserved. When an
+        # older mapping contains duplicates, prefer the actual field or alias.
+        rule_match = mapping.get("source") == "rule_based" and mapping.get("confidence", 0) > 0
+        priority = (-semantic_score, -int(rule_match), -float(mapping.get("confidence", 0)),
+                    -alias_order, header, raw)
+        if field not in winners or priority < winners[field][0]:
+            winners[field] = (priority, raw)
+
+    result = []
+    for mapping in mappings:
+        winner = winners.get(mapping["standard_field"])
+        if winner and mapping["raw_column"] != winner[1]:
+            result.append({**mapping, "standard_field": "unknown", "confidence": 0.0})
+        else:
+            result.append(mapping)
+    return result
+
+
+def resolve_extraction_mapping(file_type: str, mappings: List[Dict]) -> Dict[str, str]:
+    """Resolve persisted, approved mappings once per file before extracting rows."""
+    return {m["raw_column"]: m["standard_field"] for m in _unique_targets(mappings, file_type)}
+
+
+def map_columns_rule_based(file_type: str, raw_columns: List[str]) -> List[Dict]:
+    """Map whole headers to standard fields and keep competing measures separate."""
     aliases = STANDARD_FIELD_ALIASES.get(file_type, {})
     results = []
-
     for col in raw_columns:
-        col_lower = col.lower().strip()
-        best_field = None
-        best_conf = 0.0
-
-        for std_field, alias_list in aliases.items():
-            for alias in alias_list:
-                a_lower = alias.lower()
-                if col_lower == a_lower:
-                    score = 1.0
-                elif col_lower in a_lower or a_lower in col_lower:
-                    score = 0.8
-                elif _fuzzy_match(col_lower, a_lower):
-                    score = 0.6
-                else:
-                    continue
-
-                if score > best_conf:
-                    best_conf = score
-                    best_field = std_field
-
-        results.append({
-            "raw_column": col,
-            "standard_field": best_field or "unknown",
-            "confidence": round(best_conf, 2),
-            "source": "rule_based",
-        })
-
-    return results
-
-
-def _fuzzy_match(a: str, b: str) -> bool:
-    """Simple fuzzy: shared significant tokens."""
-    tokens_a = set(re.split(r"[\s_\-/]+", a)) - {"", "the", "a", "an"}
-    tokens_b = set(re.split(r"[\s_\-/]+", b)) - {"", "the", "a", "an"}
-    return bool(tokens_a & tokens_b)
+        raw = _header(col)
+        matches = [(_match(raw, field, names), field) for field, names in aliases.items()]
+        (confidence, _), field = max(matches, default=((0.0, 0), "unknown"))
+        results.append({"raw_column": col, "standard_field": field if confidence else "unknown",
+                        "confidence": confidence, "source": "rule_based"})
+    return _unique_targets(results, file_type)
 
 
 def map_columns_with_llm(
@@ -171,4 +197,4 @@ def merge_mappings(rule_mappings: List[Dict], llm_mappings: List[Dict]) -> List[
             final.append({**rm, **lm, "source": "llm"})
         else:
             final.append(rm)
-    return final
+    return _unique_targets(final)

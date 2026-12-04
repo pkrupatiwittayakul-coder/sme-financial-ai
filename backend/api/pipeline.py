@@ -12,12 +12,14 @@ from sqlalchemy.orm import Session
 from backend.database import (
     get_db, File as FileModel, RawRecord, ColumnMapping,
     BusinessRecord, ValidationResult, ImportanceScore,
-    JournalEntry, JournalLine, FinancialStatement, StatementLine,
+    JournalEntry, JournalLine,
     Period, Entity, Relationship, Company,
 )
+from backend.services.record_extractor import parse_posting_date
 from backend.services.schema_mapper import map_columns_rule_based, map_columns_with_llm, merge_mappings
-from backend.services.record_extractor import extract_records
-from backend.services.validation_engine import validate_records, summarize_validations
+from backend.api.records import ordered_raw_records, replace_business_records, replace_period_journals
+from backend.api.statements import save_income_statement
+from backend.services.validation_engine import validate_period_records, summarize_validations
 from backend.services.importance_scorer import score_all_records
 from backend.services.accounting_mapper import map_all_records
 from backend.services.statement_generator import generate_income_statement, generate_trial_balance
@@ -165,44 +167,18 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
                     ColumnMapping.approved >= 0,
                 ).all()
 
-        raw_records = db.query(RawRecord).filter(RawRecord.file_id == f.id).all()
-        if not raw_records or not mappings:
+        raw_records = ordered_raw_records(db, f.id)
+        if not mappings or not raw_records:
             log.append(f"Skipped {f.filename}: no raw records or mappings")
             continue
 
-        rows = [r.raw_data for r in raw_records]
-        mapping_dicts = [{"raw_column": m.raw_column, "standard_field": m.standard_field} for m in mappings]
-
-        old_ids = [br.id for br in db.query(BusinessRecord).filter(BusinessRecord.file_id == f.id).all()]
-        if old_ids:
-            db.query(ValidationResult).filter(
-                ValidationResult.business_record_id.in_(old_ids)
-            ).delete(synchronize_session=False)
-            db.query(ImportanceScore).filter(
-                ImportanceScore.object_id.in_(old_ids)
-            ).delete(synchronize_session=False)
-            db.query(JournalEntry).filter(
-                JournalEntry.source_record_id.in_(old_ids)
-            ).delete(synchronize_session=False)
-        db.query(BusinessRecord).filter(BusinessRecord.file_id == f.id).delete()
-        db.commit()
-
-        extracted = extract_records(f.file_type, rows, mapping_dicts, f.id)
-        for rec_data in extracted:
-            db.add(BusinessRecord(
-                file_id=rec_data["file_id"],
-                record_type=rec_data["record_type"],
-                date=rec_data["date"],
-                amount=rec_data["amount"],
-                normalized_data=rec_data["normalized_data"],
-            ))
-        db.commit()
-        total_extracted += len(extracted)
-        log.append(f"Extracted {len(extracted)} records from {f.filename}")
+        record_count = replace_business_records(db, f, mappings, raw_records)
+        total_extracted += record_count
+        log.append(f"Extracted {record_count} records from {f.filename}")
         pp_update(
             period_id, stage="extract",
             pct=min(8 + int(27 * (files.index(f) + 1) / max(1, len(files))), 34),
-            message=f"Extracted {len(extracted)} records from {f.filename}",
+            message=f"Extracted {record_count} records from {f.filename}",
         )
 
     # Step 2: Collect all records
@@ -236,23 +212,21 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
     period_label = period.label if period else str(period_id)
     detected_label = period_label
 
-    raw_dates = [r["date"] for r in all_records if r.get("date")]
-    if raw_dates:
-        raw_dates_sorted = sorted(str(d) for d in raw_dates if d)
-        start_date = raw_dates_sorted[0][:10]
-        end_date = raw_dates_sorted[-1][:10]
-        try:
-            from datetime import datetime
-            sd = datetime.strptime(start_date, "%Y-%m-%d")
-            ed = datetime.strptime(end_date, "%Y-%m-%d")
-            if sd.year == ed.year and sd.month == ed.month:
-                detected_label = sd.strftime("%b %Y")
-            elif sd.year == ed.year:
-                detected_label = f"{sd.strftime('%b')}-{ed.strftime('%b %Y')}"
-            else:
-                detected_label = f"{sd.strftime('%b %Y')}-{ed.strftime('%b %Y')}"
-        except Exception:
-            detected_label = f"{start_date} - {end_date}"
+    posting_days = []
+    for record in all_records:
+        if record["record_type"] != "ChartOfAccount":
+            day = parse_posting_date(record.get("date"))
+            if day is not None:
+                posting_days.append(day)
+    if posting_days:
+        sd, ed = min(posting_days), max(posting_days)
+        start_date, end_date = sd.isoformat(), ed.isoformat()
+        if sd.year == ed.year and sd.month == ed.month:
+            detected_label = sd.strftime("%b %Y")
+        elif sd.year == ed.year:
+            detected_label = f"{sd.strftime('%b')}-{ed.strftime('%b %Y')}"
+        else:
+            detected_label = f"{sd.strftime('%b %Y')}-{ed.strftime('%b %Y')}"
 
         if period:
             period.label = detected_label
@@ -265,19 +239,10 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
     # Step 4: Validate + score + journal entries
     file_type_map = {f.id: f.file_type for f in files}
 
-    old_je_ids = [je.id for je in db.query(JournalEntry).filter(JournalEntry.period_id == period_id).all()]
-    if old_je_ids:
-        db.query(JournalLine).filter(
-            JournalLine.entry_id.in_(old_je_ids)
-        ).delete(synchronize_session=False)
-    db.query(JournalEntry).filter(JournalEntry.period_id == period_id).delete()
     db.query(ValidationResult).filter(ValidationResult.period_id == period_id).delete()
     db.commit()
 
-    all_validations = []
-    for f in files:
-        recs = [r for r in all_records if r["file_id"] == f.id]
-        all_validations.extend(validate_records(recs, file_type_map[f.id], period_id))
+    all_validations = validate_period_records(all_records, file_type_map, period_id)
 
     for v in all_validations:
         db.add(ValidationResult(
@@ -305,25 +270,7 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
 
     pp_update(period_id, stage="map", pct=60, message="Mapping records to journal entries")
     journal_entries = map_all_records(all_records, period_id)
-    for entry_data in journal_entries:
-        je = JournalEntry(
-            period_id=entry_data["period_id"],
-            source_record_id=entry_data["source_record_id"],
-            date=entry_data["date"],
-            description=entry_data["description"],
-            status=entry_data["status"],
-        )
-        db.add(je)
-        db.flush()
-        for line_data in entry_data["lines"]:
-            db.add(JournalLine(
-                entry_id=je.id,
-                account_code=line_data["account_code"],
-                account_name=line_data["account_name"],
-                debit=line_data["debit"],
-                credit=line_data["credit"],
-            ))
-    db.commit()
+    replace_period_journals(db, period_id, journal_entries)
     log.append(f"Created {len(journal_entries)} journal entries")
     pp_update(period_id, stage="map", pct=78,
               message=f"Created {len(journal_entries)} journal entries")
@@ -345,21 +292,7 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
     trial_balance = generate_trial_balance(entries_for_stmt)
     income_statement = generate_income_statement(entries_for_stmt, detected_label)
 
-    db.query(FinancialStatement).filter(FinancialStatement.period_id == period_id).delete()
-    db.commit()
-    fs = FinancialStatement(period_id=period_id, statement_type="income_statement")
-    db.add(fs)
-    db.flush()
-    for line in income_statement["lines"]:
-        db.add(StatementLine(
-            statement_id=fs.id,
-            line_name=line["line_name"],
-            amount=line["amount"],
-            account_code=line.get("account_code", ""),
-            line_type=line["line_type"],
-            evidence_count=line.get("evidence_count", 0),
-        ))
-    db.commit()
+    save_income_statement(db, period_id, income_statement["lines"])
     log.append("Income statement generated")
     pp_update(period_id, stage="generate", pct=92, message="Income statement generated")
 

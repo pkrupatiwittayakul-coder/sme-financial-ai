@@ -15,7 +15,7 @@ Repo: <https://github.com/pkrupatiwittayakul-coder/sme-financial-ai>
 | 1 | **LLM Entity Designer** | ✅ Live | Claude API | Receives raw column headers + sample rows for each uploaded file and designs the entities. Every entity carries an **objective** (why the data exists), a **department owner**, **data constraints**, and proposed **relationships** to other entities. |
 | 2 | **Graph Assembly + Memory** | ✅ Live | Backend | Persists LLM blueprints as `EntityDesign` + `EntityRelationDesign` rows, renders an interactive ontology graph the user can edit, and caches approved designs by `sha1(file_type + sorted_columns)` so repeat uploads are instant and stable. |
 | 3 | **Native Validation Agent** | ✅ Live | Claude API + Rules | Uses the **SQ2 ontology** (entity objectives, department owners, constraints, and relationships) as its domain model, then validates the period's actual data against **TFRS / IFRS for SMEs** (Thai Financial Reporting Standards for SMEs). Runs two layers: (1) deterministic rule checks anchored to TFRS sections (revenue recognition §23, inventory valuation §13, cut-off, completeness, classification) using the ontology's entity metadata as assumptions about what each data entity *means*; (2) an LLM reasoning layer that feeds the full ontology graph + deterministic findings to Claude, which reasons about structural and standard-level compliance issues the rule layer cannot catch. Each finding carries a severity, TFRS section reference, affected entity keys from the ontology, evidence rows, confidence score, and a recommended fix. Findings persist in `agent_validations` and can be acknowledged, dismissed, or marked fixed. |
-| 4 | **Predictive Report Generation** | 🔜 Planned | Claude API | Condenses inventory flow and capital trajectory into a readable, forward-looking report with turning points, risk flags, and confidence signals. Output will appear as an **in-app report tab only** (no file export). |
+| 4 | **Predictive Report** | Implemented | Posted journal data | The in-app report shows inventory and working-capital movements, daily reversals, source evidence and data-quality flags. A seven-day scenario is available when the recent posting history meets the coverage and validation checks. |
 | 5 | **Deep LLM Interaction** | 🔶 Foundation built | Claude API | Evidence-backed Q&A chat over the company's own books. The agent loads the income statement, trial balance, SQ3 validation findings, and importance-scored records as grounded context before every query — so answers are anchored to real numbers, not hallucinated. Persists `ChatSession` + `ChatMessage` history per period. Full deep-agent capabilities (multi-turn reasoning, cross-period comparison, drill-down) are planned for the next build cycle. |
 
 After SQ1 + SQ2 approval, the standard pipeline runs: extract → validate → score → post journals → generate statements.
@@ -56,7 +56,7 @@ Upload (Excel/CSV)
  │  statements (P&L, Balance Sheet, Trial Bal.)   │
  └──────┬─────────────────────────────────────────┘
         │
-        ├──▶  SQ4: Predictive Report  (planned)
+        ├──▶  SQ4: Predictive Report  predictive_report.py
         │
         └──▶  SQ5: Deep Chat          chat_agent.py
                   → grounded Q&A over financials + SQ3 findings
@@ -78,6 +78,7 @@ Upload (Excel/CSV)
 │   │   ├── ontology.py               # Ontology graph read + confirm
 │   │   ├── pipeline.py               # Full pipeline trigger
 │   │   ├── records.py                # Business record reads
+│   │   ├── reports.py                # Period-owner predictive report
 │   │   ├── schema.py                 # Schema mapping
 │   │   ├── statements.py             # Generated financial statements
 │   │   ├── upload.py                 # File upload handler
@@ -94,6 +95,7 @@ Upload (Excel/CSV)
 │   │   ├── graph_assembler.py        # SQ2 — graph assembly
 │   │   ├── importance_scorer.py      # Risk-score records
 │   │   ├── pipeline_progress.py      # SSE progress stream
+│   │   ├── predictive_report.py      # Daily posted movements and seven-day scenario
 │   │   ├── record_extractor.py       # Extract structured records
 │   │   ├── schema_mapper.py          # Map raw columns to schema
 │   │   ├── statement_generator.py    # P&L / balance sheet / trial balance
@@ -159,7 +161,8 @@ uvicorn backend.main:app --reload
 4. Open **Review ontology graph** — nodes show department badges, objective text, and constraints JSON. Click **Link to…** to draw new relationships manually.
 5. Press **⟳ Re-design** to re-run Claude; **Confirm & post journals** to approve and write to the memory cache.
 6. Open the **Validation** tab and trigger **Sequence 3** — the TFRS agent runs deterministic checks + LLM reasoning and surfaces findings grouped by severity (critical / warning / info). Acknowledge, dismiss, or mark each finding as fixed.
-7. Open the **Chat** tab to ask the AI questions about your books — every answer is grounded in your actual P&L, trial balance, and SQ3 findings.
+7. Open **Financial Reports → Predictive Report**. Check the dates covered, inspect the journal evidence, and read the reason if the seven-day scenario is unavailable. This view uses the company currency and works without an AI key.
+8. Open the **Chat** tab to ask the AI questions about your books — every answer is grounded in your actual P&L, trial balance, and SQ3 findings.
 
 ---
 
@@ -184,6 +187,18 @@ uvicorn backend.main:app --reload
 | `GET` | `/api/validate/{period_id}` | List all findings + summary for a period |
 | `PATCH` | `/api/validate/finding/{finding_id}` | Acknowledge / dismiss / mark fixed |
 
+### SQ4 — Predictive report
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/reports/{period_id}/predictive` | Read the signed-in owner’s period movements, evidence, risk flags and conditional seven-day outlook. |
+
+Inventory movement is the change posted to inventory (1300). Working-capital movement combines changes in cash (1100), receivables (1200) and inventory, less the change in payables (2100). Both measures describe activity on the supported accounts. Calculating ending balances also requires opening balances.
+
+The outlook projects the average daily movement over the last 14 calendar days for seven more days. It requires postings on each of those days through the recorded period end, both costed sales and purchases, and no blocking data issues. The report shows undated postings separately. Source samples identify the journal, business record and file, plus the imported row when available.
+
+Run `python -m unittest discover` to check the report against the bundled January sales, purchases and inventory workbooks. The test reconciles daily movements to the source columns. For an older period, review the saved field mappings first, particularly the sales amount and the inventory movement date. Rerun the pipeline on the existing uploads to rebuild postings and source links.
+
 ### SQ5 — Chat
 
 | Method | Path | Purpose |
@@ -201,7 +216,6 @@ uvicorn backend.main:app --reload
 
 ## Roadmap
 
-- **SQ4 — Predictive Report**: inventory flow + capital trajectory with turning points, risk flags, and confidence signals (in-app tab, no export).
 - **SQ5 deep mode**: multi-turn agent reasoning, cross-period comparison, and drill-down into individual journal entries and SQ3 findings.
 
 Full implementation report: [SME_Financial_AI_MVP_v2_Report.pdf](SME_Financial_AI_MVP_v2_Report.pdf)

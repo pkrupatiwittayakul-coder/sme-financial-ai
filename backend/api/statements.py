@@ -1,6 +1,7 @@
 """Financial statement generation endpoints."""
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 import io
 from backend.database import (
@@ -15,6 +16,29 @@ from backend.services.statement_generator import (
 )
 
 router = APIRouter()
+
+
+def save_income_statement(db: Session, period_id: int, lines):
+    existing = (FinancialStatement.period_id == period_id, FinancialStatement.statement_type == "income_statement")
+    old_ids = select(FinancialStatement.id).where(*existing)
+    db.query(StatementLine).filter(StatementLine.statement_id.in_(old_ids)).delete(synchronize_session=False)
+    db.query(FinancialStatement).filter(*existing).delete(synchronize_session=False)
+
+    statement = FinancialStatement(period_id=period_id, statement_type="income_statement")
+    db.add(statement)
+    db.flush()
+    # A legacy SQLite file may have stale lines referencing this newly assigned ID.
+    db.query(StatementLine).filter_by(statement_id=statement.id).delete(synchronize_session=False)
+    for line in lines:
+        db.add(StatementLine(
+            statement_id=statement.id,
+            line_name=line["line_name"],
+            amount=line["amount"],
+            account_code=line.get("account_code", ""),
+            line_type=line["line_type"],
+            evidence_count=line.get("evidence_count", 0),
+        ))
+    db.commit()
 
 
 @router.post("/generate/{period_id}")
@@ -58,25 +82,7 @@ def generate_statements(period_id: int, db: Session = Depends(get_db)):
 
     exception_report = generate_exception_report(val_list, score_list)
 
-    # Persist income statement to DB
-    db.query(FinancialStatement).filter(FinancialStatement.period_id == period_id).delete()
-    db.commit()
-
-    fs = FinancialStatement(period_id=period_id, statement_type="income_statement")
-    db.add(fs)
-    db.flush()
-
-    for line in income_statement["lines"]:
-        sl = StatementLine(
-            statement_id=fs.id,
-            line_name=line["line_name"],
-            amount=line["amount"],
-            account_code=line.get("account_code", ""),
-            line_type=line["line_type"],
-            evidence_count=line.get("evidence_count", 0),
-        )
-        db.add(sl)
-    db.commit()
+    save_income_statement(db, period_id, income_statement["lines"])
 
     return {
         "period_id": period_id,

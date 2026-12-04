@@ -1,5 +1,6 @@
 """Record extraction, entity resolution, validation, scoring endpoints."""
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from backend.database import (
     get_db, File as FileModel, RawRecord, ColumnMapping,
@@ -8,11 +9,69 @@ from backend.database import (
 )
 from backend.services.record_extractor import extract_records
 from backend.services.entity_resolver import extract_entities_from_records
-from backend.services.validation_engine import validate_records, summarize_validations
+from backend.services.validation_engine import validate_period_records, summarize_validations
 from backend.services.importance_scorer import score_all_records
 from backend.services.accounting_mapper import map_all_records
 
 router = APIRouter()
+
+
+def delete_journal_entries(db, condition):
+    entry_ids = select(JournalEntry.id).where(condition)
+    db.query(JournalLine).filter(JournalLine.entry_id.in_(entry_ids)).delete(synchronize_session=False)
+    db.query(JournalEntry).filter(condition).delete(synchronize_session=False)
+
+
+def replace_period_journals(db: Session, period_id: int, entries):
+    delete_journal_entries(db, JournalEntry.period_id == period_id)
+    headers = [JournalEntry(
+        period_id=period_id,
+        source_record_id=entry["source_record_id"],
+        date=entry["date"],
+        description=entry["description"],
+        status=entry["status"],
+    ) for entry in entries]
+    db.add_all(headers)
+    db.flush()
+    # Legacy SQLite files can contain dangling lines at newly allocated IDs.
+    new_ids = select(JournalEntry.id).where(JournalEntry.period_id == period_id)
+    db.query(JournalLine).filter(JournalLine.entry_id.in_(new_ids)).delete(synchronize_session=False)
+    for header, entry in zip(headers, entries):
+        for line in entry["lines"]:
+            db.add(JournalLine(entry_id=header.id, **line))
+    db.commit()
+
+
+def ordered_raw_records(db: Session, file_id: int):
+    return db.query(RawRecord).filter_by(file_id=file_id).order_by(RawRecord.row_number, RawRecord.id).all()
+
+
+def replace_business_records(db: Session, file: FileModel, mappings, raw_records) -> int:
+    rows = [r.raw_data for r in raw_records]
+    mapping_dicts = [{"raw_column": m.raw_column, "standard_field": m.standard_field} for m in mappings]
+    extracted = extract_records(file.file_type, rows, mapping_dicts, file.id)
+
+    # Remove dependent lines before old entry IDs can be reused on a rerun.
+    old_ids = select(BusinessRecord.id).where(BusinessRecord.file_id == file.id)
+    db.query(ValidationResult).filter(ValidationResult.business_record_id.in_(old_ids)).delete(synchronize_session=False)
+    db.query(ImportanceScore).filter(
+        ImportanceScore.object_type.in_(["SalesTransaction", "SupplierInvoice", "InventoryMovement", "ChartOfAccount"]),
+        ImportanceScore.object_id.in_(old_ids),
+    ).delete(synchronize_session=False)
+    delete_journal_entries(db, JournalEntry.source_record_id.in_(old_ids))
+    db.query(BusinessRecord).filter_by(file_id=file.id).delete(synchronize_session=False)
+
+    for record in extracted:
+        db.add(BusinessRecord(
+            file_id=file.id,
+            raw_record_id=raw_records[record["row_number"]].id,
+            record_type=record["record_type"],
+            date=record["date"],
+            amount=record["amount"],
+            normalized_data=record["normalized_data"],
+        ))
+    db.commit()
+    return len(extracted)
 
 
 @router.post("/extract/{file_id}")
@@ -29,46 +88,11 @@ def extract_business_records(file_id: int, db: Session = Depends(get_db)):
     if not mappings:
         raise HTTPException(400, "No approved mappings. Run /schema/suggest and /schema/confirm first.")
 
-    raw_records = db.query(RawRecord).filter(RawRecord.file_id == file_id).all()
-    rows = [r.raw_data for r in raw_records]
-
-    mapping_dicts = [{"raw_column": m.raw_column, "standard_field": m.standard_field} for m in mappings]
-
-    # Extract
-    extracted = extract_records(f.file_type, rows, mapping_dicts, file_id)
-
-    # Delete old business records for this file
-    old_ids = [br.id for br in db.query(BusinessRecord).filter(BusinessRecord.file_id == file_id).all()]
-    if old_ids:
-        db.query(ValidationResult).filter(ValidationResult.business_record_id.in_(old_ids)).delete(synchronize_session=False)
-        db.query(ImportanceScore).filter(
-            ImportanceScore.object_type.in_(["SalesTransaction", "SupplierInvoice", "InventoryMovement", "ChartOfAccount"]),
-            ImportanceScore.object_id.in_(old_ids)
-        ).delete(synchronize_session=False)
-        db.query(JournalEntry).filter(JournalEntry.source_record_id.in_(old_ids)).delete(synchronize_session=False)
-    db.query(BusinessRecord).filter(BusinessRecord.file_id == file_id).delete()
-    db.commit()
-
-    # Save new records
-    saved_records = []
-    for rec_data in extracted:
-        br = BusinessRecord(
-            file_id=rec_data["file_id"],
-            record_type=rec_data["record_type"],
-            date=rec_data["date"],
-            amount=rec_data["amount"],
-            normalized_data=rec_data["normalized_data"],
-        )
-        db.add(br)
-        db.flush()
-        rec_data["id"] = br.id
-        saved_records.append(rec_data)
-    db.commit()
-
+    record_count = replace_business_records(db, f, mappings, ordered_raw_records(db, file_id))
     return {
         "file_id": file_id,
         "file_type": f.file_type,
-        "records_extracted": len(saved_records),
+        "records_extracted": record_count,
     }
 
 
@@ -100,19 +124,10 @@ def full_process_period(period_id: int, db: Session = Depends(get_db)):
     db.query(ImportanceScore).filter(
         ImportanceScore.object_id.in_([r["id"] for r in all_records])
     ).delete(synchronize_session=False)
-    # Clear old journal entries
-    old_je_ids = [je.id for je in db.query(JournalEntry).filter(JournalEntry.period_id == period_id).all()]
-    if old_je_ids:
-        db.query(JournalLine).filter(JournalLine.entry_id.in_(old_je_ids)).delete(synchronize_session=False)
-    db.query(JournalEntry).filter(JournalEntry.period_id == period_id).delete()
     db.commit()
 
     # Validate
-    all_validations = []
-    for f in files:
-        recs = [r for r in all_records if r["file_id"] == f.id]
-        vresults = validate_records(recs, file_type_map[f.id], period_id)
-        all_validations.extend(vresults)
+    all_validations = validate_period_records(all_records, file_type_map, period_id)
 
     for v in all_validations:
         db.add(ValidationResult(
@@ -139,26 +154,7 @@ def full_process_period(period_id: int, db: Session = Depends(get_db)):
 
     # Journal entries
     journal_entries = map_all_records(all_records, period_id)
-    for entry_data in journal_entries:
-        je = JournalEntry(
-            period_id=entry_data["period_id"],
-            source_record_id=entry_data["source_record_id"],
-            date=entry_data["date"],
-            description=entry_data["description"],
-            status=entry_data["status"],
-        )
-        db.add(je)
-        db.flush()
-        for line_data in entry_data["lines"]:
-            jl = JournalLine(
-                entry_id=je.id,
-                account_code=line_data["account_code"],
-                account_name=line_data["account_name"],
-                debit=line_data["debit"],
-                credit=line_data["credit"],
-            )
-            db.add(jl)
-    db.commit()
+    replace_period_journals(db, period_id, journal_entries)
 
     val_summary = summarize_validations(all_validations)
 

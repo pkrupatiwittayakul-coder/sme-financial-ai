@@ -214,10 +214,44 @@ a{color:inherit;text-decoration:none}
 .msg-row.user .msg-bubble{background:var(--brand);color:white}
 
 /* ── Report tabs ── */
-.report-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:24px}
+.report-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);margin:16px 0 24px}
 .report-tab{padding:10px 16px;font-size:13.5px;font-weight:600;color:var(--ink-3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:color .12s}
 .report-tab.active{color:var(--brand);border-color:var(--brand)}
 .report-tab:hover:not(.active){color:var(--ink)}
+
+/* ── Predictive report ── */
+.predictive-report{display:grid;gap:16px}
+.predictive-report h3,.predictive-report h4{font-size:16px;letter-spacing:-.01em}
+.predictive-report p,.predictive-report li{font-size:13px;line-height:1.55;color:var(--ink-2)}
+.predictive-report p+p{margin-top:6px}
+.predictive-report ul{padding-left:20px}
+.predictive-report li+li{margin-top:6px}
+.predictive-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.predictive-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.predictive-metric{display:grid;align-content:start;gap:5px}
+.predictive-amount{font:700 clamp(18px,2vw,25px) var(--mono);overflow-wrap:anywhere}
+.predictive-outlook{background:linear-gradient(110deg,var(--brand-soft),var(--surface));border-color:#D6CFFF}
+.predictive-outlook .predictive-grid{margin-top:12px}
+.predictive-report summary{font-size:13px;font-weight:700;cursor:pointer;color:var(--brand-deep)}
+.predictive-report details[open]>summary{margin-bottom:8px}
+.predictive-report .evidence{font-size:12px;color:var(--ink-3)}
+.predictive-table{overflow-x:auto}
+.predictive-table table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.predictive-table th,.predictive-table td{padding:9px 8px;text-align:right;border-bottom:1px solid var(--line-soft);vertical-align:top}
+.predictive-table th{font-size:12px;color:var(--ink-3)}
+.predictive-table th:first-child,.predictive-table td:first-child{text-align:left;white-space:nowrap}
+.predictive-table th:last-child,.predictive-table td:last-child{text-align:left}
+.movement-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--ink-2)}
+.movement-legend span{display:inline-flex;align-items:center;gap:5px}
+.movement-legend i{width:20px;border-top:2px solid var(--brand-deep)}
+.movement-legend .capital-line{border-color:#087B72;border-top-style:dashed}
+.movement-plot{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:9px;margin:20px 0 4px}
+.movement-axis{position:relative;min-width:3ch;text-align:right;font:11px var(--mono);color:var(--ink-3)}
+.movement-axis span{position:absolute;right:0;white-space:nowrap;transform:translateY(-50%)}
+.movement-dates{grid-column:2;display:flex;justify-content:space-between;font:11px var(--mono);color:var(--ink-3);margin-top:6px}
+.movement-plot svg{overflow:visible;width:100%;height:132px}
+.predictive-report .event{padding:10px 0;border-bottom:1px solid var(--line-soft)}
+.predictive-report .event:last-child{border:0;padding-bottom:0}
 
 /* ── Graph screen ── */
 #graphScreen{display:none;min-height:100vh}
@@ -931,6 +965,16 @@ a{color:inherit;text-decoration:none}
       <span class="section-eyebrow">Reports</span>
       <h1 style="font-size:28px;font-weight:800;letter-spacing:-.02em;margin-top:6px">Financial Reports</h1>
       <p id="reportsSub" style="color:var(--ink-3);font-size:14px;margin-top:4px">Run the engine first to populate reports.</p>
+      <div class="report-tabs" role="group" aria-label="Choose report">
+        <button type="button" class="report-tab active" data-report="is" aria-pressed="true" onclick="switchReportTab('is')">Income Statement</button>
+        <button type="button" class="report-tab" data-report="bs" aria-pressed="false" onclick="switchReportTab('bs')">Balance Sheet</button>
+        <button type="button" class="report-tab" data-report="tb" aria-pressed="false" onclick="switchReportTab('tb')">Trial Balance</button>
+        <button type="button" class="report-tab" data-report="predictive" aria-pressed="false" onclick="switchReportTab('predictive')">Predictive Report</button>
+        <button type="button" class="report-tab" data-report="ontology" aria-pressed="false" onclick="switchReportTab('ontology')">Ontology</button>
+        <button type="button" class="report-tab" data-report="validation" aria-pressed="false" onclick="switchReportTab('validation')">Validation</button>
+        <button type="button" class="report-tab" data-report="exceptions" aria-pressed="false" onclick="switchReportTab('exceptions')">Exceptions</button>
+      </div>
+      <div id="tabPredictive" aria-live="polite" style="display:none"></div>
       <div id="reportsEmpty" style="margin-top:24px">
         <div class="card card-pad" style="text-align:center;padding:48px">
           <div style="width:64px;height:64px;border-radius:16px;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;margin:0 auto 14px">
@@ -942,14 +986,6 @@ a{color:inherit;text-decoration:none}
         </div>
       </div>
       <div id="reportsContent" style="display:none">
-        <div class="report-tabs">
-          <div class="report-tab active" onclick="switchReportTab('is')">Income Statement</div>
-          <div class="report-tab" onclick="switchReportTab('bs')">Balance Sheet</div>
-          <div class="report-tab" onclick="switchReportTab('tb')">Trial Balance</div>
-          <div class="report-tab" onclick="switchReportTab('ontology')">Ontology</div>
-          <div class="report-tab" onclick="switchReportTab('validation')">Validation</div>
-          <div class="report-tab" onclick="switchReportTab('exceptions')">Exceptions</div>
-        </div>
         <div id="tabIs"></div>
         <div id="tabBs" style="display:none"></div>
         <div id="tabTb" style="display:none"></div>
@@ -1181,7 +1217,7 @@ const S = {
   companyId: null, periodId: null,
   companies: [], summary: null,
   chatSessionId: null, authMode: 'login',
-  ontologyConfirmed: false,
+  ontologyConfirmed: false, reportTab: 'is',
 };
 
 /* ════════ SCREEN ROUTING ════════ */
@@ -1312,6 +1348,7 @@ function logout() {
   localStorage.removeItem('ls_token'); localStorage.removeItem('ls_name');
   S.token = ''; S.companyId = null; S.periodId = null; S.summary = null;
   S.ontologyConfirmed = false;
+  switchReportTab('is');
   goScreen('landing');
 }
 
@@ -1339,26 +1376,34 @@ async function loadCompanies() {
 
 async function selectCompany(id) {
   if (!id) return;
-  S.companyId = parseInt(id);
+  const companyId = parseInt(id), token = S.token;
+  S.companyId = companyId;
+  S.periodId = null;
+  S.summary = null;
+  switchReportTab('is');
+  document.getElementById('reportsSub').textContent = '';
   const period = await api('POST', '/companies/' + id + '/ensure-period');
-  if (period.error) return;
+  if (period.error || S.companyId !== companyId || S.token !== token) return;
   S.periodId = period.id;
   document.getElementById('periodLabel').textContent = period.label;
   document.getElementById('periodBadge').style.display = 'inline-flex';
   document.getElementById('liveChip').style.display = 'inline-flex';
   await loadSummary();
-  showTabView('overview');
+  if (S.companyId === companyId && S.token === token) showTabView('overview');
 }
 
 async function loadSummary() {
   if (!S.companyId) return;
-  const data = await api('GET', '/companies/' + S.companyId + '/summary');
-  if (data.error) return;
+  const companyId = S.companyId, token = S.token;
+  const data = await api('GET', '/companies/' + companyId + '/summary');
+  if (data.error || S.companyId !== companyId || S.token !== token) return;
   S.summary = data;
   if (data.period && data.period.label) { document.getElementById('periodLabel').textContent = data.period.label; S.periodId = data.period.id; }
   renderOverview(data);
   renderFileList(data.files || []);
   if (data.income_statement) await renderReports(data);
+  document.getElementById('reportsSub').textContent = [data.period?.label, data.company.currency].filter(Boolean).join(' · ');
+  if (document.getElementById('tabReports').style.display === 'block') switchReportTab(S.reportTab);
 }
 
 /* ════════ VIEWS ════════ */
@@ -1384,6 +1429,7 @@ function showTabView(tab) {
   const navEl = document.getElementById('nav-' + tab);
   if (tabEl) tabEl.style.display = tab === 'chat' ? 'flex' : 'block';
   if (navEl) navEl.classList.add('active');
+  if (tab === 'reports') switchReportTab(S.reportTab);
 }
 
 function gotoTab(tab) {
@@ -1488,10 +1534,12 @@ async function uploadFile(file) {
   document.getElementById('procSpinner').style.cssText = 'width:20px;height:20px;border:2.5px solid var(--brand-soft);border-top-color:var(--brand);border-radius:50%;animation:spin .8s linear infinite;flex-shrink:0';
   document.getElementById('toReportsBtn').style.display = 'none';
   animatePipeline();
-  const fd = new FormData(); fd.append('company_id', S.companyId); fd.append('file', file);
+  const companyId = S.companyId, token = S.token;
+  const fd = new FormData(); fd.append('company_id', companyId); fd.append('file', file);
   logConsole('info', '› upload.start() · ' + file.name);
   logConsole('info', '  size: ' + (file.size/1024).toFixed(1) + ' KB');
   const res = await api('POST', '/upload/auto', fd, true);
+  if (S.companyId !== companyId || S.token !== token) return;
   if (res.error) {
     logConsole('err', '✗ Upload failed: ' + res.error);
     stopPipelineAnim(false);
@@ -1619,9 +1667,6 @@ function pdfBtn(type,label){
 }
 
 async function renderReports(data) {
-  document.getElementById('reportsEmpty').style.display='none';
-  document.getElementById('reportsContent').style.display='block';
-  document.getElementById('reportsSub').textContent=(data.period.label||'')+' · '+(data.company.currency||'THB');
   const inc=data.income_statement, cur=data.company.currency||'THB', fmt=n=>(n||0).toLocaleString('en-US');
   const curSym=cur==='THB'?'฿ ':cur==='USD'?'$ ':cur+' ';
   const lines=inc.lines||[], revLines=lines.filter(l=>l.line_type==='revenue'), cogsLines=lines.filter(l=>l.line_type==='cogs'), expLines=lines.filter(l=>l.line_type==='expense');
@@ -1905,10 +1950,146 @@ async function ackFinding(id,status){
   else alert('Could not update finding: '+((res&&res.error)||'unknown'));
 }
 
+let predictiveRequest = 0;
 function switchReportTab(tab) {
-  const tabs=['is','bs','tb','ontology','validation','exceptions'];
-  tabs.forEach(t=>{ const el=document.getElementById('tab'+t[0].toUpperCase()+t.slice(1)); if(el) el.style.display=t===tab?'block':'none'; });
-  document.querySelectorAll('.report-tab').forEach((el,i)=>el.classList.toggle('active',tabs[i]===tab));
+  S.reportTab = tab;
+  ++predictiveRequest;
+  const isPredictive = tab === 'predictive';
+  const hasStatements = Boolean(S.summary?.income_statement);
+  document.getElementById('reportsEmpty').style.display = !isPredictive && !hasStatements ? 'block' : 'none';
+  document.getElementById('reportsContent').style.display = !isPredictive && hasStatements ? 'block' : 'none';
+  for (const button of document.querySelectorAll('.report-tab')) {
+    const name = button.dataset.report, active = name === tab;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+    document.getElementById('tab' + name[0].toUpperCase() + name.slice(1)).style.display = active ? 'block' : 'none';
+  }
+  const host = document.getElementById('tabPredictive');
+  host.replaceChildren();
+  if (isPredictive) loadPredictiveReport();
+}
+
+async function loadPredictiveReport() {
+  const request = ++predictiveRequest;
+  const {companyId, periodId, token} = S;
+  const host = document.getElementById('tabPredictive');
+  if (!periodId || !token) {
+    host.textContent = 'Select a reporting period to view the outlook.';
+    return;
+  }
+  host.textContent = 'Loading posted movements…';
+  const data = await api('GET', '/reports/' + periodId + '/predictive');
+  if (request !== predictiveRequest || periodId !== S.periodId || companyId !== S.companyId || token !== S.token) return;
+  if (data.error || data.period_id !== periodId) {
+    host.innerHTML = `<div class="card card-pad"><p>Could not load this report. ${escHtml(data.error || '')}</p>
+      <button class="btn btn-outline btn-sm" style="margin-top:10px" onclick="loadPredictiveReport()">Try again</button></div>`;
+    return;
+  }
+  host.innerHTML = predictiveReportMarkup(data);
+}
+
+function dailyMovementChart(report, money) {
+  const days = report.daily;
+  if (days.length < 2) return '';
+  const series = [
+    {key:'inventory', label:'Inventory', color:'var(--brand-deep)'},
+    {key:'working_capital', label:'Tracked working capital', color:'#087B72', dash:'6 3'},
+  ];
+  const dates = days.map(day => Date.parse(day.date + 'T00:00:00Z') / 86400000);
+  const span = dates[dates.length - 1] - dates[0];
+  if (!(span > 0)) return '';
+  let low = 0, high = 0;
+  for (const day of days) {
+    for (const {key} of series) {
+      if (day[key] != null) { low = Math.min(low, day[key]); high = Math.max(high, day[key]); }
+    }
+  }
+  const width = 600, height = 132, padding = 4;
+  const x = date => padding + (width - 2 * padding) * (date - dates[0]) / span;
+  const y = value => high === low ? height / 2 : padding + (height - 2 * padding) * (high - value) / (high - low);
+  // Build separate line segments when dates or metric values are missing.
+  const traces = series.map(({key, label, color, dash}) => {
+    const segments = [];
+    let segment = [];
+    days.forEach((day, i) => {
+      if (day[key] == null || (i && dates[i] !== dates[i-1] + 1)) {
+        if (segment.length) segments.push(segment);
+        segment = [];
+      }
+      if (day[key] != null) segment.push({x:x(dates[i]), y:y(day[key]), day});
+    });
+    if (segment.length) segments.push(segment);
+    return segments.map(points => {
+      const line = points.length > 1 ? `<polyline points="${points.map(p => p.x+','+p.y).join(' ')}" fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="${dash || 'none'}" vector-effect="non-scaling-stroke"/>` : '';
+      const markers = points.length === 1 || days.length <= 31 ? points.map(p =>
+        `<circle cx="${p.x}" cy="${p.y}" r="2.6" fill="${color}"><title>${escHtml(p.day.date)} · ${label} · ${money(p.day[key])}</title></circle>`).join('') : '';
+      return line + markers;
+    }).join('');
+  }).join('');
+  const ticks = [...new Set([high, 0, low])];
+  // Preserve readable numeric labels when zero is very close to one extreme.
+  const labels = ticks.filter(n => n === 0 || Math.abs(y(n) - y(0)) >= 14);
+  return `<section class="card card-pad"><div class="predictive-head"><h3>Daily movements · ${escHtml(report.currency)}</h3>
+    <div class="movement-legend"><span><i></i>Inventory</span><span><i class="capital-line"></i>Tracked working capital</span></div></div>
+    <div class="movement-plot"><div class="movement-axis" style="width:${Math.max(...labels.map(v => money(v).length))}ch">
+      ${labels.map(v => `<span style="top:${y(v)}px">${v ? money(v) : '0'}</span>`).join('')}</div>
+      <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Daily inventory and tracked working capital movements. Exact amounts and supporting entries are in the daily movements table.">
+        ${ticks.map(v => `<line x1="0" x2="${width}" y1="${y(v)}" y2="${y(v)}" stroke="${v ? 'var(--line-soft)' : 'var(--ink-4)'}" vector-effect="non-scaling-stroke"/>`).join('')}
+        ${traces}</svg><div class="movement-dates"><span>${escHtml(days[0].date)}</span><span>${escHtml(days[days.length-1].date)}</span></div>
+    </div></section>`;
+}
+
+function predictiveReportMarkup(report) {
+  const {coverage, confidence, outlook, undated} = report;
+  const format = new Intl.NumberFormat('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+  const money = amount => amount == null ? '—' : format.format(amount);
+  const currency = escHtml(report.currency);
+  const evidenceText = entries => entries.map(e => [
+    e.filename || (e.file_id != null && 'File #' + e.file_id),
+    e.source_row != null && 'data row ' + e.source_row,
+    'Journal #' + e.entry_id, e.record_id != null && 'record #' + e.record_id,
+  ].filter(Boolean).map(escHtml).join(' · ')).join('<br>');
+  const coverageText = coverage.posting_days
+    ? `${escHtml(coverage.first_date)} to ${escHtml(coverage.last_date)} · ${escHtml(coverage.entry_count)} posted entries across ${escHtml(coverage.posting_days)} posting days`
+    : 'No qualifying dated postings in this period.';
+  const risks = report.risks.length ? `<section class="card card-pad"><h3>Risk flags</h3>
+    <ul>${report.risks.map(r => `<li>${escHtml(r.message)} <span class="evidence">(${escHtml(r.count)} flagged${r.blocks_outlook ? ', blocks outlook' : ''})</span></li>`).join('')}</ul></section>` : '';
+  const observations = report.status === 'empty'
+    ? undated ? '' : `<section class="card card-pad"><h3>No posted movements to report</h3>
+        <p>Review the period’s source files and journal postings.</p></section>`
+    : `<div class="predictive-grid">${report.metrics.map(m => `<section class="card card-pad predictive-metric">
+        <h4>${escHtml(m.label)}</h4><strong class="predictive-amount">${money(m.amount)}</strong>
+        <p>${escHtml(m.description)}</p><p class="evidence">${escHtml(m.entry_count)} entries · ${escHtml(m.posting_days)} posting days</p></section>`).join('')}</div>`;
+  const reversals = [...report.turning_points].reverse().map(point => `<div class="event">
+    <p><strong>${escHtml(point.date)} · ${escHtml(point.label)}</strong></p>
+    <p>${money(point.previous_amount)} on ${escHtml(point.previous_date)} → ${money(point.amount)} on ${escHtml(point.date)}.</p>
+    <details><summary>Source entries (${escHtml(point.evidence.length)} of ${escHtml(point.entry_count)})</summary><p class="evidence">${evidenceText(point.evidence)}</p></details></div>`);
+  const turns = reversals.slice(0, 4).join('') + (reversals.length > 4
+    ? `<details><summary>Earlier turning points (${reversals.length - 4})</summary>${reversals.slice(4).join('')}</details>` : '');
+  const reconciliation = undated ? `<section class="card card-pad"><h3>Postings without a usable date</h3>
+    <p>The dated figures exclude ${escHtml(undated.entry_count)} posted ${undated.entry_count === 1 ? 'entry' : 'entries'} assigned to this period.</p>
+    <p>Inventory movement <strong class="mono">${money(undated.inventory)}</strong> · Tracked working capital movement <strong class="mono">${money(undated.working_capital)}</strong> (${currency})</p>
+    <details><summary>Source entries (${undated.evidence.length} of ${escHtml(undated.entry_count)})</summary><p class="evidence">${evidenceText(undated.evidence)}</p></details></section>` : '';
+  const daily = report.daily.length ? `<details class="card card-pad"><summary>Daily movements and source entries</summary>
+    <div class="predictive-table"><table><thead><tr><th scope="col">Posting date</th><th scope="col">Inventory</th>
+    <th scope="col">Working capital</th><th scope="col">Source entries (sample)</th></tr></thead><tbody>
+    ${report.daily.map(day => `<tr><td>${escHtml(day.date)}</td><td class="mono">${money(day.inventory)}</td>
+      <td class="mono">${money(day.working_capital)}</td><td class="evidence">${evidenceText(day.evidence)}</td></tr>`).join('')}
+    </tbody></table></div></details>` : '';
+  return `<div class="predictive-report">
+    <div><div class="predictive-head"><h3>${undated ? 'Dated' : 'Posted'} movements · ${currency}</h3><span class="stmt-meta">${escHtml(report.period_label)}</span></div><p>${coverageText}</p></div>
+    ${observations}
+    ${dailyMovementChart(report, money)}
+    ${reconciliation}
+    <section class="card card-pad predictive-outlook"><h3>Seven-day outlook</h3>
+      ${outlook.available ? `<p>${escHtml(outlook.start_date)} to ${escHtml(outlook.end_date)} · Estimated net movements in ${currency}</p>
+        <div class="predictive-grid">${report.metrics.map(m => `<div><p>${escHtml(m.label)}</p><strong class="predictive-amount">${money(outlook[m.key])}</strong></div>`).join('')}</div>`
+        : '<p><strong>Estimate unavailable</strong></p>'}
+      ${outlook.reason ? `<p>${escHtml(outlook.reason)}</p>` : ''}<p>${escHtml(outlook.method)}</p>
+      <p><strong>Confidence · ${escHtml(confidence.level)}</strong> ${confidence.reason !== outlook.reason ? escHtml(confidence.reason) : ''}</p></section>
+    ${risks}
+    ${report.status !== 'empty' ? `<section class="card card-pad"><h3>Turning points</h3>${turns || '<p>No direction reversals identified in the available postings.</p>'}</section>` : ''}
+    ${daily}<p class="evidence">${escHtml(report.methodology)}</p></div>`;
 }
 
 /* ════════ CHAT ════════ */
