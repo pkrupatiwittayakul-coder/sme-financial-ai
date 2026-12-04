@@ -1,6 +1,8 @@
 """Convert raw rows into structured BusinessRecord objects."""
 from typing import List, Dict, Any, Optional
-from datetime import datetime
+from datetime import date, datetime
+
+from backend.services.schema_mapper import resolve_extraction_mapping
 
 
 def safe_float(val: Any, default: float = 0.0) -> float:
@@ -19,6 +21,16 @@ def safe_str(val: Any) -> Optional[str]:
     return s if s and s.lower() not in ("nan", "none", "") else None
 
 
+def parse_posting_date(value: Optional[str]) -> Optional[date]:
+    """Read an ISO transaction day or timestamp without inventing a missing day."""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.strip()).date()
+    except (ValueError, AttributeError):
+        return None
+
+
 def extract_sales_records(
     rows: List[Dict], mapping: Dict[str, str], file_id: int
 ) -> List[Dict]:
@@ -34,7 +46,7 @@ def extract_sales_records(
             "file_id": file_id,
             "row_number": i,
             "record_type": "SalesTransaction",
-            "date": safe_str(mapped.get("date")) or _today(),
+            "date": safe_str(mapped.get("date")),
             "amount": amount,
             "normalized_data": {
                 "branch_id":       safe_str(mapped.get("branch_id")),
@@ -68,7 +80,7 @@ def extract_purchase_records(
             "file_id": file_id,
             "row_number": i,
             "record_type": "SupplierInvoice",
-            "date": safe_str(mapped.get("date")) or _today(),
+            "date": safe_str(mapped.get("date")),
             "amount": amount,
             "normalized_data": {
                 "supplier_id":      safe_str(mapped.get("supplier_id")),
@@ -98,16 +110,22 @@ def extract_inventory_records(
         qty_out = safe_float(mapped.get("quantity_out"))
         waste = safe_float(mapped.get("quantity_waste"))
 
-        if qty_in == 0 and qty_out == 0 and waste == 0:
+        transfer_in = safe_float(mapped.get("transfer_in"))
+        transfer_out = safe_float(mapped.get("transfer_out"))
+        # Older records filled absent opening/closing balances with zero. Keep
+        # the source fields so a genuine zero can anchor a running balance.
+        balances = {key: safe_float(mapped.get(key), None) for key in ("beginning_stock", "ending_stock")}
+        balances = {key: value for key, value in balances.items() if value is not None}
+        if not any((qty_in, qty_out, waste, transfer_in, transfer_out)) and not balances:
             continue
 
-        net_amount = (qty_in - qty_out - waste) * safe_float(mapped.get("unit_cost"), 1.0)
+        net_amount = (qty_in + transfer_in - qty_out - transfer_out - waste) * safe_float(mapped.get("unit_cost"), 1.0)
 
         rec = {
             "file_id": file_id,
             "row_number": i,
             "record_type": "InventoryMovement",
-            "date": safe_str(mapped.get("date")) or _today(),
+            "date": safe_str(mapped.get("date")),
             "amount": abs(net_amount),
             "normalized_data": {
                 "sku_id":           safe_str(mapped.get("sku_id")),
@@ -117,8 +135,11 @@ def extract_inventory_records(
                 "quantity_out":     qty_out,
                 "quantity_waste":   waste,
                 "unit_cost":        safe_float(mapped.get("unit_cost")),
-                "beginning_stock":  safe_float(mapped.get("beginning_stock")),
-                "ending_stock":     safe_float(mapped.get("ending_stock")),
+                "transfer_in":      transfer_in,
+                "transfer_out":     transfer_out,
+                "branch_id":        safe_str(mapped.get("branch_id")),
+                "reported_balances": list(balances),
+                **balances,
                 "warehouse":        safe_str(mapped.get("warehouse")),
             },
         }
@@ -142,7 +163,7 @@ def extract_coa_records(
             "file_id": file_id,
             "row_number": i,
             "record_type": "ChartOfAccount",
-            "date": _today(),
+            "date": None,
             "amount": 0.0,
             "normalized_data": {
                 "account_code":   code,
@@ -160,7 +181,7 @@ def extract_records(
     file_type: str, rows: List[Dict], approved_mappings: List[Dict], file_id: int
 ) -> List[Dict]:
     """Dispatch to the correct extractor based on file type."""
-    mapping = {m["raw_column"]: m["standard_field"] for m in approved_mappings}
+    mapping = resolve_extraction_mapping(file_type, approved_mappings)
     if file_type == "sales":
         return extract_sales_records(rows, mapping, file_id)
     elif file_type == "purchase":
@@ -180,7 +201,3 @@ def _apply_mapping(row: Dict, mapping: Dict[str, str]) -> Dict:
         if std_field and std_field != "unknown":
             result[std_field] = val
     return result
-
-
-def _today() -> str:
-    return datetime.today().strftime("%Y-%m-%d")

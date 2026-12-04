@@ -1,5 +1,9 @@
 """Deterministic validation rules for business records."""
+from collections import defaultdict
+from decimal import Decimal
 from typing import List, Dict, Any
+
+from backend.services.record_extractor import parse_posting_date
 
 
 def validate_records(
@@ -32,6 +36,17 @@ def validate_records(
         results.extend(_check_negative_stock(records, period_id))
 
     return results
+
+
+def validate_period_records(records: List[Dict], file_types: Dict[int, str], period_id: int) -> List[Dict]:
+    """Check invoice lines across all purchase uploads; other checks keep their file boundaries."""
+    groups = defaultdict(list)
+    for record in records:
+        file_id = record["file_id"]
+        file_type = file_types[file_id]
+        groups[(file_type, None if file_type == "purchase" else file_id)].append(record)
+    return [issue for (file_type, _), batch in groups.items()
+            for issue in validate_records(batch, file_type, period_id)]
 
 
 def _validate_sales(rec: Dict, period_id: int) -> List[Dict]:
@@ -136,8 +151,10 @@ def _check_duplicate_sales(records: List[Dict], period_id: int) -> List[Dict]:
     issues = []
     for rec in records:
         nd = rec.get("normalized_data", {})
-        key = (nd.get("date"), nd.get("branch_id"), nd.get("sku_id"),
-               nd.get("sales_amount"))
+        day = rec.get("date") or nd.get("date")
+        if not day:
+            continue
+        key = (day, nd.get("branch_id"), nd.get("sku_id"), nd.get("sales_amount"))
         if key in seen:
             issues.append(_result(period_id, rec.get("id"), "duplicate_sales",
                                   "warning", "warning",
@@ -147,38 +164,124 @@ def _check_duplicate_sales(records: List[Dict], period_id: int) -> List[Dict]:
 
 
 def _check_duplicate_invoices(records: List[Dict], period_id: int) -> List[Dict]:
-    seen = {}
+    by_invoice = defaultdict(list)
+    for record in records:
+        nd = record.get("normalized_data", {})
+        invoice = str(nd.get("invoice_number") or "").strip().casefold()
+        if invoice:
+            by_invoice[invoice].append(record)
+
     issues = []
-    for rec in records:
-        nd = rec.get("normalized_data", {})
-        inv_no = nd.get("invoice_number")
-        if not inv_no:
+    for invoice, rows in by_invoice.items():
+        if len(rows) < 2:
             continue
-        if inv_no in seen:
-            issues.append(_result(period_id, rec.get("id"), "duplicate_invoice",
-                                  "failed", "critical",
-                                  f"Duplicate invoice number: {inv_no}"))
-        seen[inv_no] = True
+        supplier_ids = defaultdict(set)
+        identified_rows = []
+        for row in rows:
+            data = row["normalized_data"]
+            code = str(data.get("supplier_id") or "").strip().casefold()
+            name = str(data.get("supplier_name") or "").strip().casefold()
+            if code and name:
+                supplier_ids[name].add(code)
+            identified_rows.append((row, code, name))
+
+        unnamed_supplier_ids = any(code and not name for _, code, name in identified_rows)
+        suppliers = defaultdict(list)
+        for row, code, name in identified_rows:
+            if not code and len(supplier_ids[name]) == 1:
+                code = next(iter(supplier_ids[name]))
+            if code:
+                suppliers[("id", code)].append(row)
+            elif name and not supplier_ids[name] and not unnamed_supplier_ids:
+                suppliers[("name", name)].append(row)
+            else:
+                issues.append(_result(period_id, row.get("id"), "invoice_line_review", "failed", "warning",
+                    f"Invoice {invoice} recurs. Confirm the supplier identity against the source invoices."))
+
+        for rows_for_supplier in suppliers.values():
+            if len(rows_for_supplier) > 1:
+                issues.extend(_check_invoice_lines(rows_for_supplier, period_id))
+    return issues
+
+
+def _check_invoice_lines(rows, period_id):
+    """Different, costed SKUs support a multi-line invoice. Repeated or unclear lines need review."""
+    issues = []
+    seen = {}
+    seen_skus = set()
+    for row in rows:
+        data = row["normalized_data"]
+        invoice = data["invoice_number"]
+        sku = str(data.get("sku_id") or "").strip().casefold()
+        quantity, price, vat, total = (
+            Decimal(str(data.get(k) or 0)) for k in ("quantity", "unit_price", "vat_amount", "total_amount")
+        )
+        signature = (sku, quantity, price, vat, total)
+        reconciles = (
+            all(value.is_finite() for value in (quantity, price, vat, total))
+            and quantity > 0 and price > 0
+            and abs(quantity * price + vat - total) <= Decimal("0.01")
+        )
+        if sku and signature in seen:
+            issues.append(_result(period_id, row.get("id"), "duplicate_invoice", "failed", "critical",
+                f"Invoice {invoice} repeats the SKU and amounts of record {seen[signature]}. "
+                "Check the supplier invoice for a repeated posting."))
+        elif not sku or sku in seen_skus or not reconciles:
+            issues.append(_result(period_id, row.get("id"), "invoice_line_review", "failed", "warning",
+                f"Invoice {invoice} has a repeated SKU or lacks distinct, reconcilable line detail. "
+                "Compare the supplier's item lines, quantities, prices and tax with this posting."))
+        seen.setdefault(signature, row.get("id"))
+        seen_skus.add(sku)
     return issues
 
 
 def _check_negative_stock(records: List[Dict], period_id: int) -> List[Dict]:
-    """Running stock check per SKU."""
-    stock: Dict[str, float] = {}
+    """Check reported snapshots independently; roll dated movements from a known balance."""
     issues = []
+    by_location = defaultdict(lambda: defaultdict(list))
     for rec in records:
         nd = rec.get("normalized_data", {})
-        sku = nd.get("sku_id") or "unknown"
-        begin = nd.get("beginning_stock", 0)
-        if sku not in stock:
-            stock[sku] = begin
-        stock[sku] += nd.get("quantity_in", 0)
-        stock[sku] -= nd.get("quantity_out", 0)
-        stock[sku] -= nd.get("quantity_waste", 0)
-        if stock[sku] < 0:
-            issues.append(_result(period_id, rec.get("id"), "running_negative_stock",
-                                  "failed", "critical",
-                                  f"SKU {sku} running stock went negative: {stock[sku]:.1f}"))
+        sku = nd.get("sku_id")
+        if not sku:
+            continue
+        key = (sku, nd.get("branch_id"), nd.get("warehouse"))
+        label = " / ".join(str(part) for part in key if part)
+        reported = nd.get("reported_balances")
+        if reported is None:
+            # Legacy imports cannot distinguish missing balances from zero.
+            reported = [field for field in ("beginning_stock", "ending_stock") if nd.get(field)]
+        opening = Decimal(str(nd["beginning_stock"])) if "beginning_stock" in reported else None
+        closing = Decimal(str(nd["ending_stock"])) if "ending_stock" in reported else None
+        change = sum(Decimal(str(nd.get(field) or 0)) * sign for field, sign in (
+            ("quantity_in", 1), ("transfer_in", 1), ("quantity_out", -1),
+            ("transfer_out", -1), ("quantity_waste", -1)))
+        implied = opening + change if opening is not None else None
+        if implied is not None and implied < 0 and closing is None:
+            issues.append(_result(period_id, rec.get("id"), "running_negative_stock", "failed", "critical",
+                                  f"{label} movements exceed opening stock; implied closing stock {implied:g}"))
+        elif implied is not None and implied < 0 and closing >= 0:
+            issues.append(_result(period_id, rec.get("id"), "stock_balance_mismatch", "warning", "warning",
+                                  f"{label} reported closing stock {closing:g}; movements imply {implied:g}"))
+        # _validate_inventory already checks the reported closing balance, even
+        # when a period summary has no day and cannot anchor other movements.
+        day = parse_posting_date(rec.get("date"))
+        if day is not None:
+            anchor = closing if closing is not None else implied
+            by_location[key][day].append((anchor, change, rec.get("id")))
+
+    for key, dated_rows in by_location.items():
+        balance = None
+        for day, rows in sorted(dated_rows.items()):
+            if any(anchor is not None for anchor, _, _ in rows):
+                # A date alone does not order multiple snapshots/transactions on
+                # the same day. Do not guess which close the next day starts from.
+                balance = rows[0][0] if len(rows) == 1 else None
+            elif balance is not None:
+                balance += sum(change for _, change, _ in rows)
+                if balance < 0:
+                    label = " / ".join(str(part) for part in key if part)
+                    issues.append(_result(period_id, rows[-1][2], "running_negative_stock", "failed", "critical",
+                                          f"{label} closing stock on {day} was {balance:g}"))
     return issues
 
 

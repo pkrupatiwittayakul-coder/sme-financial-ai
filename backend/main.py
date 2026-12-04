@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from backend.database import init_db
-from backend.api import companies, upload, classify, schema, records, statements, chat, auth, pipeline, ontology, entity_design, validation_agent
+from backend.api import companies, upload, classify, schema, records, statements, chat, auth, pipeline, ontology, entity_design, validation_agent, reports
 
 app = FastAPI(
     title="SME Financial Intelligence System",
@@ -36,6 +36,7 @@ app.include_router(ontology.router,  prefix="/api",           tags=["Ontology"])
 app.include_router(entity_design.router, prefix="/api/design", tags=["Entity Design"])
 # Validation-Agent router — Sequence 3 (TFRS/IFRS for SMEs native validation)
 app.include_router(validation_agent.router, prefix="/api/validate", tags=["Validation Agent"])
+app.include_router(reports.router, prefix="/api/reports", tags=["Reports"])
 
 # Load dashboard HTML once at startup
 _DASHBOARD_HTML = (Path(__file__).parent / "dashboard.html").read_text(encoding="utf-8")
