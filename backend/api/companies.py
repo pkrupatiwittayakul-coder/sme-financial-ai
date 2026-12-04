@@ -1,6 +1,6 @@
 """Company management endpoints (scoped per authenticated user)."""
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from pydantic import BaseModel
 from typing import Optional
 from backend.database import get_db, Company, Period, Account
@@ -115,8 +115,8 @@ def company_summary(
 
     period = _get_or_create_period(company_id, db)
 
-    files = db.query(FileModel).filter(FileModel.period_id == period.id).all()
-    file_list = [{"id": f.id, "filename": f.filename, "file_type": f.file_type,
+    files = db.query(FileModel).options(joinedload(FileModel.interpretation)).filter(FileModel.period_id == period.id).all()
+    file_list = [{"id": f.id, "filename": f.filename, "file_type": f.effective_kind,
                   "row_count": f.row_count} for f in files]
 
     fs = (

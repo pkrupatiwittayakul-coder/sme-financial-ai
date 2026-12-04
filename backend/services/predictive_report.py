@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from sqlalchemy import and_, func, or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from backend.database import AgentValidation, BusinessRecord, File, JournalEntry, Period, RawRecord, ValidationResult
 from backend.services.record_extractor import parse_posting_date
@@ -187,8 +187,9 @@ def build_predictive_report(db: Session, period: Period) -> dict:
     issues["unposted_waste"] = sum(r.id not in posted_sources for r in waste_records)
     # New files can be staged after the last ledger run. A partial file can also
     # contain skipped rows; the existing extractors bypass rows with zero amounts.
-    financial_files = (db.query(File.id, File.row_count).filter(File.period_id == period.id,
-                       File.file_type.in_(["sales", "purchase"])).all())
+    files = db.query(File).options(joinedload(File.interpretation)).filter(File.period_id == period.id).all()
+    financial_files = [file for file in files if file.effective_kind in ("sales", "purchase")]
+    issues["pending_meanings"] = sum(1 for file in files if file.interpretation and file.interpretation.status != "approved")
     records_per_file = Counter(r.file_id for r in records if r.record_type in ("SalesTransaction", "SupplierInvoice"))
     issues["unextracted_rows"] = sum(max(0, (f.row_count or 0) - records_per_file[f.id])
                                       for f in financial_files)
@@ -198,6 +199,7 @@ def build_predictive_report(db: Session, period: Period) -> dict:
         AgentValidation.severity == "critical", AgentValidation.ack_status.in_(["open", "acknowledged"])).count())
 
     messages = {
+        "pending_meanings": "New or changed file meanings await review. These movements represent the last processed records.",
         "unlinked_entries": "Posted entries excluded because they have no source record in this period.",
         "invalid_dates": "These postings have no usable transaction day. Their amounts appear separately under undated postings.",
         "outside_period": "Posted entries dated outside this period are excluded.",

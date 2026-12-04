@@ -21,11 +21,12 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend.database import (
     EntityDesign, EntityRelationDesign, Entity,
-    BusinessRecord, File as FileModel, JournalEntry,
+    Account, BusinessRecord, File as FileModel, FileInterpretation, JournalEntry,
 )
 
 
@@ -80,7 +81,7 @@ def persist_design(
             department=e.get("department") or "Finance",
             constraints=e.get("constraints") or {},
             attributes=e.get("attributes") or [],
-            confidence=float(e.get("confidence") or 0.7),
+            confidence=float(e.get("confidence", 0.7)),
             status="proposed",
             position_x=float(e.get("position_x") or 200.0),
             position_y=float(e.get("position_y") or 200.0),
@@ -110,7 +111,7 @@ def persist_design(
             label=r.get("label") or "links_to",
             cardinality=r.get("cardinality") or "1—N",
             objective=r.get("objective") or "",
-            confidence=float(r.get("confidence") or 0.6),
+            confidence=float(r.get("confidence") if r.get("confidence") is not None else 0.6),
             status="proposed",
             source=source,
             created_at=datetime.utcnow(),
@@ -142,37 +143,66 @@ def assemble_graph(db: Session, period_id: int) -> Dict:
     for e in entity_rows:
         instance_counts[e.entity_type] += 1
 
-    file_ids = [f.id for f in db.query(FileModel).filter(FileModel.period_id == period_id).all()]
-    rec_counts: Dict[str, int] = defaultdict(int)
-    if file_ids:
-        for rec in db.query(BusinessRecord).filter(BusinessRecord.file_id.in_(file_ids)).all():
-            rec_counts[rec.record_type] += 1
+    files = db.query(FileModel.id, FileModel.filename).filter(FileModel.period_id == period_id).all()
+    filenames = dict(files)
+    entity_key = BusinessRecord.normalized_data["ontology"]["entity_key"].as_string()
+    revision = BusinessRecord.normalized_data["ontology"]["version"].as_integer()
+    counts = (db.query(BusinessRecord.file_id, BusinessRecord.record_type, entity_key, revision,
+                       func.count(BusinessRecord.id))
+              .join(FileModel, FileModel.id == BusinessRecord.file_id)
+              .filter(FileModel.period_id == period_id)
+              .group_by(BusinessRecord.file_id, BusinessRecord.record_type, entity_key, revision))
+    semantic_counts = {}
+    legacy_counts = defaultdict(int)
+    record_count = 0
+    for file_id, record_type, key, version, count in counts:
+        record_count += count
+        if key:
+            semantic_counts[(file_id, key, version)] = semantic_counts.get((file_id, key, version), 0) + count
+        else:
+            legacy_counts[record_type] += count
 
-    journal_count = (
-        db.query(JournalEntry).filter(JournalEntry.period_id == period_id).count()
-    )
+    journal_count = db.query(JournalEntry).filter(JournalEntry.period_id == period_id).count()
+    account_count = db.query(Account).filter(Account.period_id == period_id).count()
 
     def _count_for(key: str) -> int:
         # Map entity_key to one of (entity_type, record_type) counters
         if key in ("Customer", "Branch", "Supplier", "SKU", "Product"):
             return instance_counts.get(key, 0) or instance_counts.get("SKU" if key == "Product" else key, 0)
         if key == "SalesTxn":
-            return rec_counts.get("SalesTransaction", 0)
+            return legacy_counts.get("SalesTransaction", 0)
         if key == "Purchase":
-            return rec_counts.get("SupplierInvoice", 0)
+            return legacy_counts.get("SupplierInvoice", 0)
         if key == "Inventory":
-            return rec_counts.get("InventoryMovement", 0)
+            return legacy_counts.get("InventoryMovement", 0)
         if key == "Bank":
-            return rec_counts.get("BankTransaction", 0)
+            return legacy_counts.get("BankTransaction", 0)
         if key == "Journal":
             return journal_count
         if key == "Account":
-            return 8  # default COA size
+            return account_count
         return 0
+
+    file_meanings = (db.query(FileInterpretation).join(FileModel, FileModel.id == FileInterpretation.file_id)
+                .filter(FileModel.period_id == period_id)
+                .order_by(FileInterpretation.file_id).all())
+    meanings = [row for row in file_meanings if row.status == "approved"]
+    current_keys = {row.payload["entity_key"] for row in file_meanings}
+    approved_files = {row.file_id for row in meanings}
+    nonposting_kinds = defaultdict(set)
+    for row in meanings:
+        nonposting_kinds[row.payload["entity_key"]].add(row.payload["record_kind"])
 
     nodes: List[Dict] = []
     valid_keys = set()
     for d in designs:
+        if d.status == "rejected":
+            continue
+        original_row = d.entity_key == "UnresolvedRow" or any(
+            "source_column" in attr for attr in (d.attributes or []) if isinstance(attr, dict)
+        )
+        if d.source_file_id in approved_files and original_row and d.entity_key not in current_keys:
+            continue
         valid_keys.add(d.entity_key)
         nodes.append({
             "id": d.entity_key,
@@ -194,9 +224,44 @@ def assemble_graph(db: Session, period_id: int) -> Dict:
             "user_notes": d.user_notes or "",
         })
 
+    # A file's approved row meaning can be an entirely new business concept.
+    # Its evidence count must match the revision that actually extracted the rows.
+    by_key = {node["id"]: node for node in nodes}
+    for meaning in meanings:
+        payload = meaning.payload
+        key = payload["entity_key"]
+        if key not in by_key:
+            idx = len(nodes)
+            node = {"id": key, "design_id": None, "label": key, "type": "Row entity",
+                    "category": "Row entity", "objective": payload["description"], "department": "",
+                    "constraints": {}, "x": 80 + (idx % 4) * 230, "y": 40 + (idx // 4) * 180,
+                    "color": "#0E766E", "conf": None, "status": "approved",
+                    "source": "interpretation", "user_notes": "", "count": 0, "attrs": []}
+            by_key[key] = node
+            nodes.append(node)
+            valid_keys.add(key)
+        node = by_key[key]
+        if "interpretation_files" not in node:
+            node["interpretation_files"] = []
+            node["attrs"] = []
+        node["interpretation_files"].append({
+            "file_id": meaning.file_id, "filename": filenames[meaning.file_id],
+            "status": meaning.status, "version": meaning.version,
+        })
+        node["count"] += semantic_counts.get((meaning.file_id, key, meaning.version), 0)
+        seen = {a["k"] for a in node["attrs"]}
+        for binding in payload["fields"]:
+            if binding["attribute"] not in seen:
+                node["attrs"].append({"k": binding["attribute"], "t": binding["role"] or "source",
+                                      "desc": binding["description"]})
+                seen.add(binding["attribute"])
+
     edges: List[Dict] = []
     for i, r in enumerate(relations, 1):
-        if r.from_key not in valid_keys or r.to_key not in valid_keys:
+        if r.status == "rejected" or r.from_key not in valid_keys or r.to_key not in valid_keys:
+            continue
+        if (nonposting_kinds.get(r.from_key) and nonposting_kinds[r.from_key] <= {"custom", "coa"}
+                and r.to_key in {"Journal", "JournalEntry"} and r.label == "generates"):
             continue
         edges.append({
             "id": f"e{i}-{r.id}",
@@ -215,10 +280,10 @@ def assemble_graph(db: Session, period_id: int) -> Dict:
     summary = {
         "node_count": len(nodes),
         "edge_count": len(edges),
-        "record_count": sum(rec_counts.values()),
+        "record_count": record_count,
         "entity_count": sum(instance_counts.values()),
         "journal_count": journal_count,
-        "file_count": len(file_ids),
+        "file_count": len(files),
         "approved_nodes": sum(1 for n in nodes if n["status"] == "approved"),
         "edited_nodes": sum(1 for n in nodes if n["status"] == "edited"),
         "user_added_edges": sum(1 for e in edges if e["status"] == "user_added"),

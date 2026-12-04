@@ -3,13 +3,20 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import List, Optional
-from backend.database import get_db, File as FileModel, RawRecord, ColumnMapping
+from backend.database import get_db, File as FileModel, FileInterpretation, RawRecord, ColumnMapping
+from backend.api.records import require_owned_file
 from backend.services.schema_mapper import (
     map_columns_rule_based, map_columns_with_llm, merge_mappings
 )
-from backend.services.file_parser import parse_file
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_owned_file)])
+
+
+def _reviewed_fields(row):
+    return [{"raw_column": field["source_column"], "standard_field": field["role"] or "unknown",
+             "attribute": field["attribute"], "approved": 1 if row.status == "approved" else 0,
+             "source": row.source}
+            for field in row.payload["fields"]]
 
 
 class MappingApproval(BaseModel):
@@ -30,6 +37,11 @@ def suggest_mapping(file_id: int, use_llm: bool = False, db: Session = Depends(g
 
     columns = list(sample[0].raw_data.keys())
     sample_rows = [r.raw_data for r in sample]
+    meaning = db.get(FileInterpretation, file_id)
+    if meaning:
+        return {"file_id": file_id, "file_type": meaning.payload["record_kind"],
+                "mappings": _reviewed_fields(meaning), "sample_rows": sample_rows[:3],
+                "status": meaning.status, "interpretation_version": meaning.version}
 
     # Rule-based mapping
     rule_mappings = map_columns_rule_based(f.file_type, columns)
@@ -70,6 +82,8 @@ def confirm_mapping(
     db: Session = Depends(get_db),
 ):
     """User confirms/edits the column mappings."""
+    if db.get(FileInterpretation, file_id):
+        raise HTTPException(409, "Edit and approve the file meaning to change its accounting fields.")
     f = db.query(FileModel).get(file_id)
     if not f:
         raise HTTPException(404, "File not found")
@@ -93,6 +107,9 @@ def confirm_mapping(
 
 @router.get("/mappings/{file_id}")
 def get_mappings(file_id: int, db: Session = Depends(get_db)):
+    meaning = db.get(FileInterpretation, file_id)
+    if meaning:
+        return _reviewed_fields(meaning)
     mappings = db.query(ColumnMapping).filter(ColumnMapping.file_id == file_id).all()
     return [
         {

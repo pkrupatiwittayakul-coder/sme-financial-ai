@@ -293,6 +293,26 @@ a{color:inherit;text-decoration:none}
   #graphScreen.visible{grid-template-columns:1fr}
   .graph-shell{grid-template-columns:1fr}
 }
+.meaning-form{display:grid;gap:16px}
+.meaning-form label{display:grid;gap:5px;font-size:13px;font-weight:650}
+.meaning-form select,.meaning-form input{width:100%;min-width:0;padding:8px 9px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px}
+.meaning-form :is(input,select):focus{outline:2px solid var(--brand);outline-offset:1px}
+.meaning-form p,.meaning-actions span{font-size:13px;color:var(--ink-2)}
+.meaning-form p:empty{display:none}
+.meaning-form .meaning-warning{padding:10px 12px;border-left:3px solid var(--amber);background:var(--amber-soft);color:var(--ink);overflow-wrap:anywhere}
+.meaning-form label.meaning-reuse{display:flex;align-items:center;gap:8px;font-weight:500}
+.meaning-form .meaning-reuse input{width:16px;height:16px;flex-shrink:0}
+.meaning-heading,.meaning-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.meaning-heading label{flex:1;min-width:180px}
+.meaning-heading .chip{margin-top:18px}
+.meaning-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:15px}
+.meaning-scroller{overflow:auto;max-height:355px;border:1px solid var(--line);border-radius:9px}
+.meaning-table{width:100%;min-width:720px;border-collapse:separate;border-spacing:0;text-align:left;font-size:13px}
+.meaning-table :is(th,td){padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.meaning-table thead th{position:sticky;top:0;background:var(--surface-2);font-weight:650;color:var(--ink-2)}
+.meaning-table tbody th{max-width:220px;overflow-wrap:anywhere}
+.meaning-table th small{display:block;font-weight:400;color:var(--ink-3);margin-top:3px}
+
 </style>
 </head>
 <body>
@@ -810,6 +830,10 @@ a{color:inherit;text-decoration:none}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         <span>Files &amp; Upload</span>
       </div>
+      <button class="sb-item" type="button" onclick="goScreen('graph')" style="border:0;background:transparent;text-align:left;font:inherit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="7" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="13" cy="18" r="3"/><path d="m8 7 7-2m2 3-3 7M7 9l5 6"/></svg>
+        <span>File meanings</span>
+      </button>
       <div class="sb-item" id="nav-reports" onclick="gotoTab('reports')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         <span>Reports</span>
@@ -936,18 +960,11 @@ a{color:inherit;text-decoration:none}
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7l8 0M7 8l4 8M17 8l-4 8"/></svg>
           </span>
           <div style="flex:1">
-            <span class="chip" style="background:rgba(255,122,89,.2);color:#FFB199">
-              <span class="dot dot-pulse" style="color:var(--spark)"></span> Action needed &middot; Step 3 of 4
-            </span>
-            <h3 style="font-size:20px;font-weight:800;letter-spacing:-.01em;margin-top:10px">
-              Review the <span style="color:var(--spark)">ontology graph</span> before we generate statements.
-            </h3>
-            <p style="font-size:13.5px;color:rgba(255,255,255,.72);margin-top:4px;max-width:620px">
-              8 entities &middot; 8 relations &middot; 1 attribute below 0.9 confidence. Tune anything that looks off, then confirm to lock the schema.
-            </p>
+            <h3 style="font-size:20px;font-weight:800">File meanings</h3>
+            <p id="ontologyBannerMessage" style="font-size:14px;color:rgba(255,255,255,.88);margin-top:4px">Inspect how source columns become business records.</p>
           </div>
           <button class="btn btn-spark btn-lg" onclick="goScreen('graph')" style="min-width:200px;justify-content:center">
-            Review &amp; confirm <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            Review file meanings <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
           </button>
         </div>
       </div>
@@ -1049,11 +1066,6 @@ a{color:inherit;text-decoration:none}
           <option id="graphCoName">&#8212;</option>
         </select>
       </div>
-      <div class="row" style="gap:6px;margin-top:2px">
-        <span class="chip chip-amber" style="font-size:10.5px;padding:3px 9px">
-          <span class="dot dot-pulse" style="color:var(--amber)"></span>&nbsp;Awaiting confirm
-        </span>
-      </div>
     </div>
     <div class="sb-section">
       <div class="sb-label">Workspace</div>
@@ -1067,8 +1079,7 @@ a{color:inherit;text-decoration:none}
       </div>
       <div class="sb-item active">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 7l8 0M7 8l4 8M17 8l-4 8"/></svg>
-        <span>Ontology Graph</span>
-        <span style="margin-left:auto;font-size:9px;padding:2px 6px;border-radius:4px;background:var(--spark);color:white;font-weight:800;letter-spacing:.08em">NEW</span>
+        <span>File meanings</span>
       </div>
       <div class="sb-item" onclick="goScreen('app');gotoTab('reports')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/></svg>
@@ -1094,42 +1105,20 @@ a{color:inherit;text-decoration:none}
   <main class="main-area">
     <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:14px;margin-bottom:8px">
       <div>
-        <span class="section-eyebrow">Ontology &middot; Step 3 of 4</span>
-        <h1 style="font-size:28px;font-weight:800;letter-spacing:-.02em;margin-top:6px">Review the entities the engine found</h1>
-        <p style="color:var(--ink-3);font-size:14px;margin-top:4px">
-          Spark extracted <b id="graphEntityCount" style="color:var(--ink)">8 entities</b> and <b id="graphRelCount" style="color:var(--ink)">8 relations</b> from your files. Tune anything that looks off, then confirm to lock the schema.
-        </p>
+        <h1 style="font-size:28px;font-weight:800;letter-spacing:-.02em">File meanings</h1>
+        <p style="color:var(--ink-3);font-size:14px;margin-top:4px">Check what a row represents and which source columns the engine uses.</p>
       </div>
-      <div class="row" style="gap:10px">
-        <button class="btn btn-outline btn-sm" onclick="goScreen('app');gotoTab('upload')">&#8592; Back to Engine</button>
-        <button class="btn btn-spark btn-lg" onclick="confirmOntology()" style="min-width:220px;justify-content:center">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-          Confirm &amp; post journals
-        </button>
-      </div>
+      <button class="btn btn-outline btn-sm" onclick="goScreen('app');gotoTab('upload')">Back to uploads</button>
     </div>
-
-    <!-- KPI strip -->
-    <div class="kpi-grid" style="margin-top:16px;margin-bottom:16px">
-      <div class="kpi" style="padding:12px 14px"><span class="kpi-label">Entities mapped</span><span class="kpi-value" style="font-size:19px" id="gKpiEntities">8</span><span class="kpi-sub">across 8 types</span></div>
-      <div class="kpi" style="padding:12px 14px"><span class="kpi-label">Relations</span><span class="kpi-value" style="font-size:19px">8</span><span class="kpi-sub">2 inferred (dashed)</span></div>
-      <div class="kpi" style="padding:12px 14px"><span class="kpi-label">Avg LLM confidence</span><span class="kpi-value" style="font-size:19px">93.4%</span><span class="kpi-sub">1 below 0.90</span></div>
-      <div class="kpi" style="padding:12px 14px"><span class="kpi-label">Open questions</span><span class="kpi-value" style="font-size:19px">2</span><span class="kpi-sub">awaiting your call</span></div>
+    <section id="meaningPanel" class="card card-pad" style="margin:20px 0 30px" aria-label="File interpretations"></section>
+    <div class="row" style="justify-content:space-between;align-items:baseline;margin-bottom:12px">
+      <h2 style="font-size:19px">Ontology graph</h2><span id="graphTotals" style="font-size:13px;color:var(--ink-3)"></span>
     </div>
-
     <div class="graph-shell">
       <!-- Left rail: entity types -->
       <aside class="graph-rail">
         <h4>Entity types</h4>
-        <div class="rail-item"><span class="rail-swatch" style="background:#5B4BFB"></span><span style="font-weight:600">Customer</span><span class="rail-count">84</span></div>
-        <div class="rail-item"><span class="rail-swatch" style="background:#10B981"></span><span style="font-weight:600">Product</span><span class="rail-count">122</span></div>
-        <div class="rail-item"><span class="rail-swatch" style="background:#FF7A59"></span><span style="font-weight:600">Invoice</span><span class="rail-count">487</span></div>
-        <div class="rail-item"><span class="rail-swatch" style="background:#F59E0B"></span><span style="font-weight:600">Vendor</span><span class="rail-count">36</span></div>
-        <div class="rail-item"><span class="rail-swatch" style="background:#0EA5A5"></span><span style="font-weight:600">Purchase</span><span class="rail-count">312</span></div>
-        <div class="rail-item"><span class="rail-swatch" style="background:#8B5CF6"></span><span style="font-weight:600">Inventory</span><span class="rail-count">198</span></div>
-        <div class="rail-item"><span class="rail-swatch" style="background:#EC4899"></span><span style="font-weight:600">Account</span><span class="rail-count">287</span></div>
-        <div class="rail-item"><span class="rail-swatch" style="background:#1E293B"></span><span style="font-weight:600">JournalEntry</span><span class="rail-count">412</span></div>
-
+        <div id="graphEntityTypes"></div>
         <h4>Legend</h4>
         <div style="font-size:12px;color:var(--ink-3);line-height:1.8">
           <div><span class="mono" style="color:var(--ink)">PK</span> · primary key</div>
@@ -1142,11 +1131,6 @@ a{color:inherit;text-decoration:none}
           </div>
         </div>
 
-        <h4>Spark suggests</h4>
-        <div style="font-size:12px;color:var(--ink-2);line-height:1.5;background:var(--spark-soft);padding:10px;border-radius:8px;border:1px solid #FFD4C4">
-          You may want a <b>Customer ↔ Address</b> relation — 41 invoices share addresses not modeled.
-          <button class="btn btn-sm btn-outline" style="margin-top:8px;padding:5px 10px;font-size:11px;width:100%;justify-content:center">Add suggestion</button>
-        </div>
       </aside>
 
       <!-- Canvas: SVG graph -->
@@ -1191,20 +1175,8 @@ a{color:inherit;text-decoration:none}
       </aside>
     </div>
 
-    <!-- Footer banner -->
-    <div class="graph-banner">
-      <span style="width:38px;height:38px;border-radius:11px;background:var(--brand);color:white;display:grid;place-items:center;flex-shrink:0">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      </span>
-      <div style="flex:1">
-        <div style="font-weight:700;font-size:14px">Your schema becomes the source of truth.</div>
-        <p style="font-size:12.5px;color:var(--ink-3);margin-top:2px">Once confirmed, Spark uses this ontology to post journals, build statements, and answer questions.</p>
-      </div>
-      <button class="btn btn-outline btn-sm" onclick="goScreen('app');gotoTab('upload')">Save draft</button>
-      <button class="btn btn-spark" onclick="confirmOntology()">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-        Confirm &amp; post journals
-      </button>
+    <div class="row" style="justify-content:flex-end;margin-top:16px">
+      <button class="btn btn-outline btn-sm" id="meaningConfirm" onclick="confirmOntology()" disabled>Finish review</button>
     </div>
   </main>
 </div>
@@ -1217,7 +1189,7 @@ const S = {
   companyId: null, periodId: null,
   companies: [], summary: null,
   chatSessionId: null, authMode: 'login',
-  ontologyConfirmed: false, reportTab: 'is',
+  ontologyConfirmed: false, reportTab: 'is', meaningWarnings: new Map(),
 };
 
 /* ════════ SCREEN ROUTING ════════ */
@@ -1241,7 +1213,7 @@ function goScreen(name) {
       }
     }
   });
-  if (name === 'graph') { syncGraphSidebar(); loadOntology(); }
+  if (name === 'graph') { syncGraphSidebar(); loadOntology(); loadFileMeanings(); }
 }
 
 function syncGraphSidebar() {
@@ -1378,6 +1350,12 @@ async function selectCompany(id) {
   if (!id) return;
   const companyId = parseInt(id), token = S.token;
   S.companyId = companyId;
+  S.pendingFileIds = [];
+  S.meaningWarnings.clear();
+  document.getElementById('ontologyBannerMessage').textContent = 'Inspect how source columns become business records.';
+  if (_es) { _es.close(); _es = null; }
+  document.getElementById('ontologyBanner').style.display = 'none';
+  document.getElementById('procBar').style.display = 'none';
   S.periodId = null;
   S.summary = null;
   switchReportTab('is');
@@ -1388,8 +1366,8 @@ async function selectCompany(id) {
   document.getElementById('periodLabel').textContent = period.label;
   document.getElementById('periodBadge').style.display = 'inline-flex';
   document.getElementById('liveChip').style.display = 'inline-flex';
+  showTabView('overview');
   await loadSummary();
-  if (S.companyId === companyId && S.token === token) showTabView('overview');
 }
 
 async function loadSummary() {
@@ -1401,6 +1379,7 @@ async function loadSummary() {
   if (data.period && data.period.label) { document.getElementById('periodLabel').textContent = data.period.label; S.periodId = data.period.id; }
   renderOverview(data);
   renderFileList(data.files || []);
+  if (data.files?.length) document.getElementById('ontologyBanner').style.display = 'block';
   if (data.income_statement) await renderReports(data);
   document.getElementById('reportsSub').textContent = [data.period?.label, data.company.currency].filter(Boolean).join(' · ');
   if (document.getElementById('tabReports').style.display === 'block') switchReportTab(S.reportTab);
@@ -1508,7 +1487,7 @@ function renderFileList(files) {
         <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(f.filename)}</div>
         <div class="mono" style="font-size:11px;color:var(--ink-3)">${(f.row_count||0).toLocaleString()} rows &middot; <b style="color:${color}">${f.file_type}</b></div>
       </div>
-      <span class="chip chip-mint" style="font-size:10.5px;padding:2px 8px">${CHECK_SVG} mapped</span>
+      <span class="chip chip-mint" style="font-size:10.5px;padding:2px 8px">${S.pendingFileIds?.includes(f.id) ? 'Needs review' : 'Uploaded'}</span>
     </div>`;
   }).join('')}</div>`;
 }
@@ -1548,17 +1527,29 @@ async function uploadFile(file) {
     return;
   }
   if (res.period_label) { document.getElementById('periodLabel').textContent = res.period_label; if (res.period_id) S.periodId = res.period_id; }
-  logConsole('ok', '✓ ' + (res.row_count||0) + ' rows extracted · ' + (res.file_type||'?') + ' file');
-  logConsole('ok', '✓ Schema mapped · pipeline complete');
-  if (res.income_statement) logConsole('ok', '✓ Income Statement ready · revenue ' + (res.income_statement.revenue||0).toLocaleString());
-  stopPipelineAnim(true);
-  document.getElementById('procTitle').textContent = '✓ All done — ontology ready for review';
-  document.getElementById('procSpinner').style.cssText = 'width:20px;height:20px;border:2.5px solid var(--mint);border-radius:50%;flex-shrink:0';
+  const pending = res.status === 'needs_interpretation';
+  S.pendingFileIds = res.pending_file_ids || [];
+  if (!pending) S.meaningWarnings.clear();
+  if (pending && res.warning && S.pendingFileIds.length === 1)
+    S.meaningWarnings.set(S.pendingFileIds[0], res.warning);
+  logConsole('ok', (res.row_count || 0) + ' source rows saved.');
+  logConsole(pending ? 'info' : 'ok', pending ? 'Posting paused for file review.' : 'Processing complete.');
+  stopPipelineAnim(!pending);
+  if (pending) {
+    for (let i=0; i<4; i++) {
+      document.getElementById('stg'+i).className = 'stage idle';
+      document.getElementById('stg'+i+'bar').style.width = '0%';
+    }
+  }
+  document.getElementById('procTitle').textContent = pending ? 'Waiting for file meanings' : 'Processing complete';
+  document.getElementById('procSpinner').style.cssText = 'width:12px;height:12px;border-radius:50%;background:' + (pending ? 'var(--amber)' : 'var(--mint)');
+  document.getElementById('ontologyBannerMessage').textContent = pending
+    ? (res.warning || 'Check the proposed interpretation to continue processing this period.')
+    : 'Inspect which source columns the engine used for each record.';
   document.getElementById('ontologyBanner').style.display = 'block';
   await loadSummary();
-  // Pre-fetch the ontology so the graph screen is ready when the user clicks through
-  await loadOntology();
-  document.getElementById('toReportsBtn').style.display = 'flex';
+  if (S.companyId === companyId && S.token === token)
+    document.getElementById('toReportsBtn').style.display = !pending && res.income_statement ? 'flex' : 'none';
 }
 
 /* Real-time pipeline progress driven by SSE from /api/pipeline/{id}/progress.
@@ -1567,35 +1558,23 @@ async function uploadFile(file) {
  *   stg2 = map (55–80%),    stg3 = generate (80–100%). */
 const STAGE_TO_IDX = { extract:0, validate:1, map:2, generate:3 };
 const STAGE_BRACKETS = [[5,35],[35,55],[55,80],[80,100]];
-let _es = null, _esFallbackTimer = null, _lastLogMsg = '';
+let _es = null, _lastLogMsg = '';
 
 function animatePipeline() {
   for(let i=0;i<4;i++){document.getElementById('stg'+i).className='stage idle';document.getElementById('stg'+i+'bar').style.width='0%';}
-  if (_es) { try{_es.close()}catch(e){} _es = null; }
-  if (_esFallbackTimer) { clearInterval(_esFallbackTimer); _esFallbackTimer = null; }
-  if (!S.periodId) { _runFakeProgress(); return; }
-  try {
-    _es = new EventSource('/api/pipeline/' + S.periodId + '/progress');
-    let gotAny = false;
-    _es.addEventListener('progress', ev => {
-      gotAny = true;
-      try {
-        const data = JSON.parse(ev.data);
-        applyProgress(data);
-        if (data.status === 'completed' || data.status === 'error') {
-          try { _es.close() } catch(e){}
-          _es = null;
-        }
-      } catch(e){}
-    });
-    _es.onerror = () => {
-      try{_es.close()}catch(e){}
-      _es = null;
-      if (!gotAny) _runFakeProgress();
-    };
-  } catch(e) {
-    _runFakeProgress();
-  }
+  if (_es) { _es.close(); _es = null; }
+  if (!S.periodId || !window.EventSource) return;
+  const stream = new EventSource('/api/pipeline/' + S.periodId + '/progress');
+  _es = stream;
+  stream.addEventListener('progress', ev => {
+    if (stream !== _es) return;
+    const data = JSON.parse(ev.data);
+    applyProgress(data);
+    if (['completed','error','needs_interpretation'].includes(data.status)) {
+      stream.close(); _es = null;
+    }
+  });
+  stream.onerror = () => { stream.close(); if (_es === stream) _es = null; };
 }
 
 function applyProgress(p) {
@@ -1622,29 +1601,8 @@ function applyProgress(p) {
   }
 }
 
-/* Fallback: if SSE is unavailable, fall back to the original timer animation
- * so the user still sees feedback while the synchronous upload completes. */
-function _runFakeProgress() {
-  let idx = 0;
-  let stageIntvs = [];
-  _esFallbackTimer = setInterval(() => {
-    if (idx >= 4) { clearInterval(_esFallbackTimer); _esFallbackTimer = null; return; }
-    const i = idx++;
-    document.getElementById('stg'+i).className = 'stage run';
-    let prog = 0;
-    const t = setInterval(() => {
-      prog += 0.035;
-      const w = Math.min(prog, 0.88) * 100;
-      document.getElementById('stg'+i+'bar').style.width = w + '%';
-      if (prog >= 0.88) clearInterval(t);
-    }, 80);
-    stageIntvs.push(t);
-  }, 900);
-}
-
 function stopPipelineAnim(success) {
   if (_es) { try{_es.close()}catch(e){} _es = null; }
-  if (_esFallbackTimer) { clearInterval(_esFallbackTimer); _esFallbackTimer = null; }
   for(let i=0;i<4;i++){document.getElementById('stg'+i+'bar').style.width='100%';document.getElementById('stg'+i).className='stage '+(success?'done':'error');}
 }
 let _consoleLogs=[];
@@ -2121,48 +2079,27 @@ function appendMessage(role,text){
  * before any data has been ingested. After a successful upload (or whenever the
  * graph screen is shown) we call loadOntology() which fetches the real schema
  * from /api/companies/{id}/ontology and overwrites these arrays. */
-let GRAPH_NODES=[
-  {id:'cust',  type:'Customer',    label:'Customer',      x:130,y:200,conf:0.94,color:'#5B4BFB',count:0,attrs:[{k:'customer_id',t:'PK·int'},{k:'name',t:'string'},{k:'segment',t:'enum'},{k:'tax_id',t:'string?'}]},
-  {id:'inv',   type:'Invoice',     label:'Invoice',       x:480,y:130,conf:0.97,color:'#FF7A59',count:0,attrs:[{k:'invoice_no',t:'PK·string'},{k:'date',t:'date'},{k:'total',t:'decimal'},{k:'customer_id',t:'FK→Customer'}]},
-  {id:'prod',  type:'Product',     label:'Product',       x:480,y:360,conf:0.92,color:'#10B981',count:0,attrs:[{k:'sku',t:'PK·string'},{k:'name',t:'string'},{k:'unit_price',t:'decimal'}]},
-  {id:'invl',  type:'Invoice',     label:'InvoiceLine',   x:480,y:540,conf:0.88,color:'#FF7A59',count:0,attrs:[{k:'invoice_no',t:'FK'},{k:'sku',t:'FK'},{k:'qty',t:'int'},{k:'amount',t:'decimal'}]},
-  {id:'je',    type:'JournalEntry',label:'JournalEntry',  x:860,y:200,conf:0.99,color:'#1E293B',count:0,attrs:[{k:'entry_id',t:'PK·int'},{k:'date',t:'date'},{k:'debit_total',t:'decimal'},{k:'credit_total',t:'decimal'}]},
-  {id:'acct',  type:'Account',     label:'Account',       x:1020,y:440,conf:0.95,color:'#EC4899',count:8,attrs:[{k:'code',t:'PK·string'},{k:'name',t:'string'},{k:'type',t:'enum'}]},
-  {id:'vend',  type:'Vendor',      label:'Vendor',        x:130,y:540,conf:0.86,color:'#F59E0B',count:0,attrs:[{k:'vendor_id',t:'PK·int'},{k:'name',t:'string'},{k:'tax_id',t:'string'}]},
-  {id:'po',    type:'Purchase',    label:'PurchaseOrder', x:860,y:560,conf:0.90,color:'#0EA5A5',count:0,attrs:[{k:'po_no',t:'PK·string'},{k:'vendor_id',t:'FK'},{k:'date',t:'date'}]},
-];
-let GRAPH_EDGES=[
-  {id:'e1',from:'cust',to:'inv',  label:'places',   card:'1—N',dashed:false},
-  {id:'e2',from:'inv', to:'invl', label:'contains', card:'1—N',dashed:false},
-  {id:'e3',from:'prod',to:'invl', label:'sold_as',  card:'1—N',dashed:false},
-  {id:'e4',from:'inv', to:'je',   label:'generates',card:'1—1',dashed:false},
-  {id:'e5',from:'je',  to:'acct', label:'posts_to', card:'N—N',dashed:false},
-  {id:'e6',from:'vend',to:'po',   label:'supplies', card:'1—N',dashed:false},
-  {id:'e7',from:'po',  to:'je',   label:'generates',card:'1—1',dashed:true},
-  {id:'e8',from:'prod',to:'acct', label:'revenue_to',card:'N—1',dashed:true},
-];
-
-/* Replace placeholder graph with live data from the backend. Safe no-op until a
- * company is selected and a period exists. */
+let GRAPH_NODES = [], GRAPH_EDGES = [];
+let graphRequest = 0;
 async function loadOntology() {
-  if (!S.companyId) return;
-  const data = await api('GET', '/companies/' + S.companyId + '/ontology');
-  if (data && !data.error && Array.isArray(data.nodes) && data.nodes.length) {
-    GRAPH_NODES = data.nodes.map(n => Object.assign({}, n));
-    GRAPH_EDGES = (data.edges || []).map(e => Object.assign({}, e));
-    if (data.summary) {
-      const ec = document.getElementById('graphEntityCount');
-      const rc = document.getElementById('graphRelCount');
-      if (ec) ec.textContent = data.summary.node_count + ' entities';
-      if (rc) rc.textContent = data.summary.edge_count + ' relations';
-      const kpi = document.getElementById('gKpiEntities');
-      if (kpi) kpi.textContent = data.summary.node_count;
-    }
-    if (data.period && data.period.status === 'confirmed') {
-      S.ontologyConfirmed = true;
-    }
-    buildGraph();
-  }
+  const state = {company: S.companyId, period: S.periodId, token: S.token};
+  const request = ++graphRequest;
+  GRAPH_NODES = []; GRAPH_EDGES = [];
+  document.getElementById('graphEntityTypes').replaceChildren();
+  document.getElementById('graphTotals').textContent = '';
+  document.getElementById('graphInspector').textContent = 'Select an entity or relationship to inspect it.';
+  buildGraph();
+  if (!state.company || !state.period) return;
+  const data = await api('GET', '/companies/' + state.company + '/ontology');
+  if (request !== graphRequest || S.companyId !== state.company || S.periodId !== state.period || S.token !== state.token) return;
+  if (data.error) { document.getElementById('graphTotals').textContent = 'Graph unavailable'; return; }
+  GRAPH_NODES = data.nodes || [];
+  GRAPH_EDGES = data.edges || [];
+  S.ontologyConfirmed = data.period?.status === 'confirmed';
+  document.getElementById('graphTotals').textContent = GRAPH_NODES.length + ' entities · ' + GRAPH_EDGES.length + ' relationships';
+  const types = [...new Set(GRAPH_NODES.map(n => n.type || n.category).filter(Boolean))];
+  document.getElementById('graphEntityTypes').innerHTML = types.map(type => '<div class="rail-item">' + escHtml(type) + '</div>').join('');
+  buildGraph();
 }
 const NW=194, NH_HEADER=30, ATTR_H=19;
 function nodeH(n){return NH_HEADER+10+n.attrs.length*ATTR_H+14;}
@@ -2222,12 +2159,12 @@ function buildGraph(){
     typeText.setAttribute('x',12);typeText.setAttribute('y',20);typeText.setAttribute('font-size',11);typeText.setAttribute('font-weight',700);typeText.setAttribute('font-family','var(--sans)');typeText.setAttribute('fill','white');typeText.setAttribute('letter-spacing','.04em');typeText.textContent=n.type.toUpperCase();
     // Confidence
     const confText=document.createElementNS('http://www.w3.org/2000/svg','text');
-    confText.setAttribute('x',NW-12);confText.setAttribute('y',20);confText.setAttribute('text-anchor','end');confText.setAttribute('font-size',10);confText.setAttribute('font-family','var(--mono)');confText.setAttribute('fill','rgba(255,255,255,.85)');confText.textContent=(n.conf*100).toFixed(0)+'%';
+    confText.setAttribute('x',NW-12);confText.setAttribute('y',20);confText.setAttribute('text-anchor','end');confText.setAttribute('font-size',10);confText.setAttribute('font-family','var(--mono)');confText.setAttribute('fill','rgba(255,255,255,.85)');confText.textContent=Number.isFinite(n.conf) ? (n.conf*100).toFixed(0)+'%' : '';
     // Label
     const labelText=document.createElementNS('http://www.w3.org/2000/svg','text');
     labelText.setAttribute('x',12);labelText.setAttribute('y',NH_HEADER+22);labelText.setAttribute('font-size',13.5);labelText.setAttribute('font-weight',700);labelText.setAttribute('font-family','var(--sans)');labelText.setAttribute('fill','var(--ink)');labelText.textContent=n.label;
     // Low confidence warning
-    if(n.conf<0.9){
+    if(Number.isFinite(n.conf) && n.conf<0.9){
       const warnC=document.createElementNS('http://www.w3.org/2000/svg','circle');
       warnC.setAttribute('cx',NW-16);warnC.setAttribute('cy',NH_HEADER+14);warnC.setAttribute('r',9);warnC.setAttribute('fill','var(--amber-soft)');warnC.setAttribute('stroke','var(--amber)');
       const warnT=document.createElementNS('http://www.w3.org/2000/svg','text');
@@ -2261,6 +2198,28 @@ function selectNode(id){
   const g=document.getElementById('graphNodes').querySelectorAll('.node-group');
   g.forEach(el=>{ if(el.getAttribute('transform')===`translate(${n.x},${n.y})`) el.querySelector('rect')?.setAttribute('stroke-width','2.5'); });
   const insp=document.getElementById('graphInspector');
+  const fileLinks = Array.isArray(n.interpretation_files) ? n.interpretation_files : [];
+  function addFileLinks() {
+    if (!fileLinks.length) return;
+    const group = document.createElement('div'); group.className = 'insp-field';
+    const label = document.createElement('label'); label.textContent = 'Review source file meanings'; group.append(label);
+    for (const f of fileLinks) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-outline btn-sm';
+      button.textContent = f.filename;
+      button.onclick = () => {
+        showFileMeaning(f.file_id);
+        document.getElementById('meaningPanel').scrollIntoView({block:'start'});
+      };
+      group.append(button);
+    }
+    insp.append(group);
+  }
+  if (!n.design_id && fileLinks.length) {
+    insp.innerHTML = `<h3>${escHtml(n.label)}</h3><p class="field-hint">${escHtml(n.objective || '')}</p>
+      <p style="margin-top:8px">${escHtml(n.count ?? 0)} source-linked records</p>`;
+    addFileLinks();
+    return;
+  }
   const objective = n.objective || '';
   const department = n.department || 'Finance';
   const sourceTag = (n.source||'llm').toLowerCase();
@@ -2273,12 +2232,12 @@ function selectNode(id){
       : '<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#DBEAFE;color:#1D4ED8;font-weight:600">llm</span>';
   insp.innerHTML=`
     <div class="row" style="gap:8px;margin-bottom:10px">
-      <span style="width:10px;height:10px;border-radius:3px;background:${n.color}"></span>
+      <span style="width:10px;height:10px;border-radius:3px;background:${/^#[0-9a-f]{6}$/i.test(n.color)?n.color:"var(--ink-3)"}"></span>
       <span style="font-size:11px;font-weight:700;color:var(--ink-3);letter-spacing:.08em;text-transform:uppercase">${escHtml(n.type||n.category||'Entity')}</span>
       ${sourceBadge}
     </div>
     <h3 style="font-size:17px;font-weight:700">${escHtml(n.label)}</h3>
-    <p style="font-size:12px;color:var(--ink-3);margin-top:2px">Designed by the LLM from column headers + sample rows.</p>
+    <p style="font-size:12px;color:var(--ink-3);margin-top:2px">Schema description for this entity type.</p>
 
     <div class="insp-field">
       <label>Entity label</label>
@@ -2323,10 +2282,13 @@ function selectNode(id){
     </div>
 
     <div class="row" style="gap:8px;margin-top:14px">
-      <button class="btn btn-primary btn-sm" style="flex:1;justify-content:center" onclick="saveEntityEdits('${n.id}', ${n.design_id||'null'})">Save edits</button>
-      <button class="btn btn-outline btn-sm" style="flex:1;justify-content:center" onclick="startLink('${n.id}')">Link to…</button>
+      <button class="btn btn-primary btn-sm" style="flex:1;justify-content:center" id="graphSaveEntity">Save edits</button>
+      <button class="btn btn-outline btn-sm" style="flex:1;justify-content:center" id="graphStartLink">Link to…</button>
     </div>
     <p style="font-size:11px;color:var(--ink-3);margin-top:8px">In Link mode, click another node to create a relationship from this one.</p>`;
+  document.getElementById('graphSaveEntity').onclick = () => saveEntityEdits(n.id,n.design_id);
+  document.getElementById('graphStartLink').onclick = () => startLink(n.id);
+  addFileLinks();
 }
 
 function startLink(fromId){
@@ -2369,15 +2331,7 @@ async function saveEntityEdits(nodeId, designId){
   }
 }
 
-async function refreshOntologyGraph(){
-  if(!S.companyId) return;
-  const data = await api('GET','/companies/'+S.companyId+'/ontology');
-  if(data && !data.error && Array.isArray(data.nodes)){
-    GRAPH_NODES = data.nodes.map(n=>Object.assign({},n));
-    GRAPH_EDGES = (data.edges||[]).map(e=>Object.assign({},e));
-    buildGraph();
-  }
-}
+async function refreshOntologyGraph(){ await loadOntology(); }
 
 async function runEntityDesigner(){
   if(!S.periodId){ alert('No period — upload a file first.'); return; }
@@ -2397,9 +2351,9 @@ function selectEdge(id){
   const fromN=GRAPH_NODES.find(n=>n.id===e.from), toN=GRAPH_NODES.find(n=>n.id===e.to);
   document.getElementById('graphInspector').innerHTML=`
     <span style="font-size:11px;font-weight:700;color:var(--ink-3);letter-spacing:.08em;text-transform:uppercase">Relation</span>
-    <h3 style="margin-top:6px;font-size:17px;font-weight:700">${fromN?.label||''} → ${toN?.label||''}</h3>
+    <h3 style="margin-top:6px;font-size:17px;font-weight:700">${escHtml(fromN?.label||'')} → ${escHtml(toN?.label||'')}</h3>
     <p style="font-size:12px;color:var(--ink-3);margin-top:4px">${e.dashed?'Inferred by Spark — confirm if correct.':'Confirmed from sample data.'}</p>
-    <div class="insp-field"><label>Label</label><input value="${escHtml(e.label)}" oninput="GRAPH_EDGES.find(x=>x.id==='${e.id}').label=this.value"/></div>
+    <div class="insp-field"><label>Label</label><input value="${escHtml(e.label)}" id="graphEdgeLabel"/></div>
     <div class="insp-field"><label>Cardinality</label><select>
       <option ${e.card==='1—1'?'selected':''}>1—1</option><option ${e.card==='1—N'?'selected':''}>1—N</option>
       <option ${e.card==='N—1'?'selected':''}>N—1</option><option ${e.card==='N—N'?'selected':''}>N—N</option>
@@ -2409,8 +2363,11 @@ function selectEdge(id){
       <option value="inferred" ${e.dashed?'selected':''}>Inferred</option>
     </select></div>
     <div class="row" style="gap:8px;margin-top:14px">
-      <button class="btn btn-outline btn-sm" style="flex:1;justify-content:center" onclick="GRAPH_EDGES.find(x=>x.id==='${e.id}').dashed=false;buildGraph();selectEdge('${e.id}')">Confirm</button>
+      <button class="btn btn-outline btn-sm" style="flex:1;justify-content:center" id="graphConfirmEdge">Confirm</button>
     </div>`;
+  document.getElementById('graphEdgeLabel').oninput = event => { e.label = event.target.value; };
+  document.getElementById('graphConfirmEdge').onclick = () => { e.dashed=false; buildGraph(); selectEdge(e.id); };
+
 }
 
 function setGraphTool(t) {
@@ -2425,8 +2382,10 @@ function graphZoom(d) {
 function graphReset() { gZoom=0.78; document.getElementById('graphG').setAttribute('transform','scale(0.78)'); document.getElementById('zoomLabel').textContent='78%'; }
 
 async function confirmOntology() {
-  if (!S.periodId) { S.ontologyConfirmed=true; goScreen('app'); gotoTab('reports'); return; }
+  if (!S.periodId || document.getElementById('meaningConfirm').disabled) return;
+  const periodId = S.periodId, token = S.token;
   const res = await api('POST', '/pipeline/' + S.periodId + '/confirm');
+  if (S.periodId !== periodId || S.token !== token) return;
   if (res && !res.error) {
     S.ontologyConfirmed = true;
     const ob = document.getElementById('ontologyBanner');
@@ -2435,6 +2394,157 @@ async function confirmOntology() {
   } else {
     alert('Could not confirm: ' + (res && res.error ? res.error : 'unknown error'));
   }
+}
+
+const meaningKinds = {
+  unknown: 'Choose a treatment', sales: 'Sales', purchase: 'Purchases', inventory: 'Inventory',
+  coa: 'Chart of accounts', custom: 'Operational record only'
+};
+const meaningSources = {llm:'AI proposal', fallback:'Header rules', rules:'Header rules', rule:'Header rules', user:'Reviewed', memory:'Saved interpretation', template:'Saved interpretation'};
+let meaningRequest = 0, meaningFiles = [], meaningRoles = {}, meaningSelected = null;
+
+async function loadFileMeanings(preferredId = null, message = '') {
+  const panel = document.getElementById('meaningPanel');
+  const period = S.periodId, company = S.companyId, token = S.token;
+  const request = ++meaningRequest;
+  meaningFiles = []; meaningSelected = null;
+  document.getElementById('meaningConfirm').disabled = true;
+  panel.textContent = period ? 'Loading file meanings…' : 'Select a company and upload a file to begin.';
+  if (!period) return;
+  const data = await api('GET', '/interpretations/' + period);
+  if (request !== meaningRequest || period !== S.periodId || company !== S.companyId || token !== S.token) return;
+  if (data.error) {
+    panel.innerHTML = '<p>' + escHtml(data.error) + '</p><button class="btn btn-outline btn-sm" onclick="loadFileMeanings()">Retry</button>';
+    return;
+  }
+  meaningFiles = data.files || [];
+  meaningRoles = data.roles_by_kind || {};
+  S.pendingFileIds = meaningFiles.filter(f => f.status !== 'approved').map(f => f.file_id);
+  document.getElementById('meaningConfirm').disabled = !meaningFiles.length || !!S.pendingFileIds.length;
+  document.getElementById('ontologyBannerMessage').textContent = S.pendingFileIds.length
+    ? (S.pendingFileIds.length === 1 && S.meaningWarnings.get(S.pendingFileIds[0]) || 'Check the proposed interpretation to continue processing this period.')
+    : 'Inspect which source columns the engine used for each record.';
+  if (S.summary) renderFileList(S.summary.files || []);
+  if (!meaningFiles.length) {
+    panel.innerHTML = '<p>Upload an Excel or CSV file to review its meaning.</p><button class="btn btn-outline btn-sm" onclick="goScreen(\'app\');gotoTab(\'upload\')">Go to uploads</button>';
+    return;
+  }
+  const selected = meaningFiles.find(f => f.file_id === preferredId)
+    || meaningFiles.find(f => f.status !== 'approved') || meaningFiles[0];
+  showFileMeaning(selected.file_id, message);
+}
+
+function showFileMeaning(fileId, message = '') {
+  const file = meaningFiles.find(f => f.file_id === Number(fileId));
+  const panel = document.getElementById('meaningPanel');
+  if (!file) return;
+  meaningSelected = file.file_id;
+  const spec = file.interpretation || {}, approved = file.status === 'approved';
+  const fields = new Map((spec.fields || []).map(field => [field.source_column, field]));
+  const options = meaningFiles.map(f => {
+    const text = f.filename + (f.status === 'approved' ? ' · Approved' : ' · Needs review');
+    return '<option value="' + Number(f.file_id) + '"' + (f.file_id === file.file_id ? ' selected' : '') + '>' + escHtml(text) + '</option>';
+  }).join('');
+  const rows = file.columns.map((column, index) => {
+    const field = fields.get(column) || {};
+    const examples = [...new Set((file.sample_rows || []).map(row => row[column]).filter(v => v !== null && v !== undefined && v !== '').map(String))];
+    return `<tr data-column-index="${index}"><th scope="row"><span>${escHtml(column)}</span><small>${examples.length ? examples.map(escHtml).join(' · ') : 'No sample value'}</small></th>
+      <td><input aria-label="Business field for ${escHtml(column)}" class="meaning-attr" placeholder="Leave blank to skip" value="${escHtml(field.attribute || '')}"></td>
+      <td><select aria-label="Accounting role for ${escHtml(column)}" class="meaning-role" data-initial="${escHtml(field.role || '')}"></select></td>
+      <td><input aria-label="Meaning of ${escHtml(column)}" class="meaning-description" value="${escHtml(field.description || '')}"></td></tr>`;
+  }).join('');
+  const selectedKind = Object.hasOwn(meaningKinds, spec.record_kind) ? spec.record_kind : 'unknown';
+  panel.innerHTML = `<form id="meaningForm" class="meaning-form">
+    <div class="meaning-heading"><label>Source file<select id="meaningFile">${options}</select></label>
+      <span class="chip ${approved ? 'chip-mint' : 'chip-amber'}">${approved ? 'Approved' : 'Needs review'}</span></div>
+    <div class="meaning-grid"><label>What does one row represent?<input id="meaningEntity" value="${escHtml(spec.entity_key || '')}" placeholder="e.g. BranchDelivery" required></label>
+    <label>How should the engine use it?<select id="meaningKind">${Object.entries(meaningKinds).map(([key,name]) => '<option value="' + key + '"' + (selectedKind === key ? ' selected' : '') + '>' + escHtml(name) + '</option>').join('')}</select></label></div>
+    <label>Business purpose<input id="meaningPurpose" value="${escHtml(spec.description || '')}" placeholder="What does this record document?"></label>
+    <p id="meaningTreatment"></p>
+    <div class="meaning-scroller"><table class="meaning-table"><thead><tr><th scope="col">Source column and sample values</th><th scope="col">Business field name</th><th scope="col">Accounting role</th><th scope="col">Field description</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <label class="meaning-reuse"><input type="checkbox" id="meaningReuse" ${file.auto_apply ? 'checked' : ''}>Use this meaning automatically for future files with the same source name and columns.</label>
+    <div class="meaning-actions"><button id="meaningSave" type="submit" class="btn btn-primary">${approved ? 'Apply changes' : 'Approve and apply'}</button>
+      <span>${escHtml(meaningSources[file.source] || file.source || '')}</span></div>
+    <p id="meaningNotice" role="status" aria-live="polite">${escHtml(message)}</p></form>`;
+  const form = document.getElementById('meaningForm');
+  if (file.status !== 'approved' && S.meaningWarnings.has(file.file_id)) {
+    const warning = document.createElement('p');
+    warning.id = 'meaningWarning'; warning.className = 'meaning-warning';
+    warning.textContent = S.meaningWarnings.get(file.file_id);
+    form.querySelector('.meaning-heading').after(warning);
+  }
+  form.addEventListener('submit', saveFileMeaning);
+  form.querySelector('#meaningFile').addEventListener('change', e => showFileMeaning(Number(e.target.value)));
+  form.querySelector('#meaningKind').addEventListener('change', () => updateMeaningRoles(false));
+  updateMeaningRoles(true);
+}
+
+function updateMeaningRoles(first) {
+  const kind = document.getElementById('meaningKind').value;
+  const roles = meaningRoles[kind] || [], custom = kind === 'custom', unknown = kind === 'unknown';
+  for (const select of document.querySelectorAll('#meaningForm .meaning-role')) {
+    const was = first ? select.dataset.initial : select.value;
+    select.replaceChildren(new Option('No accounting role', ''));
+    for (const role of roles) select.add(new Option(role.replaceAll('_', ' '), role));
+    select.value = roles.includes(was) ? was : '';
+    select.disabled = custom || unknown;
+  }
+  document.getElementById('meaningTreatment').textContent = custom
+    ? 'The engine will keep the named fields as source-linked operational records. These rows generate no journal entries.'
+    : unknown ? 'Review the sample values and choose how this file should be used before approving it.'
+    : 'Assign the roles the accounting engine should use. Other named fields stay attached to the source record.';
+  document.getElementById('meaningSave').disabled = unknown;
+}
+
+async function saveFileMeaning(event) {
+  event.preventDefault();
+  const form = event.currentTarget, notice = form.querySelector('#meaningNotice'), button = form.querySelector('#meaningSave');
+  const file = meaningFiles.find(f => f.file_id === meaningSelected);
+  if (!file || button.disabled) return;
+  const kind = form.querySelector('#meaningKind').value, fields = [];
+  for (const row of form.querySelectorAll('tr[data-column-index]')) {
+    const attribute = row.querySelector('.meaning-attr').value.trim(), role = row.querySelector('.meaning-role').value || null;
+    if (!attribute) {
+      if (role) { notice.textContent = 'Enter a business field name for the selected accounting role.'; row.querySelector('input').focus(); return; }
+      continue;
+    }
+    fields.push({source_column:file.columns[Number(row.dataset.columnIndex)], attribute, role,
+                 description:row.querySelector('.meaning-description').value.trim()});
+  }
+  const interpretation = {entity_key:form.querySelector('#meaningEntity').value.trim(), record_kind:kind,
+                          description:form.querySelector('#meaningPurpose').value.trim(), fields};
+  const request = meaningRequest, period = S.periodId, company = S.companyId, token = S.token;
+  const isCurrent = () => request === meaningRequest && period === S.periodId && company === S.companyId && token === S.token && form.isConnected;
+  button.disabled = true; notice.textContent = 'Applying interpretation…';
+  form.querySelector('#meaningFile').disabled = true;
+  for (const field of form.querySelectorAll('input,select')) field.disabled = true;
+  const res = await api('PUT', '/interpretations/files/' + file.file_id, {version:file.version, interpretation,
+    auto_apply:form.querySelector('#meaningReuse').checked});
+  if (!isCurrent()) return;
+  if (res.error) {
+    form.querySelector('#meaningWarning')?.remove();
+    notice.textContent = res.error + ' ';
+    if (res.status === 409) {
+      const reload = document.createElement('button');
+      reload.type='button'; reload.className='btn btn-outline btn-sm'; reload.textContent='Reload latest meaning';
+      reload.onclick = () => loadFileMeanings(file.file_id); notice.append(reload);
+    } else {
+      for (const field of form.querySelectorAll('input,select')) field.disabled = false;
+      updateMeaningRoles(false);
+    }
+    return;
+  }
+  S.meaningWarnings.delete(file.file_id);
+  if (res.pipeline && res.pipeline.status !== 'needs_interpretation') {
+    document.getElementById('procTitle').textContent = 'Processing complete';
+    document.getElementById('toReportsBtn').style.display = res.pipeline.income_statement ? 'flex' : 'none';
+    stopPipelineAnim(true);
+  }
+  const noticeText = res.pipeline?.status === 'needs_interpretation'
+    ? 'Saved. Review the remaining files to continue processing this period.' : 'Saved and applied to this period.';
+  await loadSummary();
+  if (!isCurrent()) return;
+  await Promise.all([loadFileMeanings(file.file_id, noticeText), loadOntology()]);
 }
 
 /* ════════ UTILS ════════ */
