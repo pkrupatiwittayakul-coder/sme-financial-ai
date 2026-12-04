@@ -1,5 +1,6 @@
 """JWT authentication helpers."""
 import os
+from secrets import token_urlsafe
 import bcrypt
 from datetime import datetime, timedelta
 from jose import JWTError, jwt
@@ -8,7 +9,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from backend.database import get_db, User
 
-SECRET_KEY = os.getenv("SECRET_KEY", "sme-finance-secret-key-change-in-production")
+SECRET_KEY = os.getenv("SECRET_KEY") or token_urlsafe(48)
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_DAYS = 7
 

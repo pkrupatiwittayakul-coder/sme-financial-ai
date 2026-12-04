@@ -8,7 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from backend.database import ColumnMapping, File, FileInterpretation, InterpretationTemplate, Period
+from backend.database import ColumnMapping, File, FileInterpretation, InterpretationTemplate, Period, RawRecord
 from backend.services.interpretation import (
     ROLE_OPTIONS, fallback_interpretation, is_familiar_template, validate_interpretation,
 )
@@ -17,11 +17,15 @@ from backend.services.interpretation import (
 def layout_signature(file, columns):
     # Keep unrelated exports separate even when both systems use columns A/B/C.
     # Recognise conventional trailing report periods, e.g. receipts_2026-01.csv.
-    name = PurePath(file.filename or "")
+    sheet = file.sheet
+    name = PurePath((sheet.original_filename if sheet else file.filename) or "")
     family = re.sub(r"[-_ ](?:20\d{2}[-_]?(?:0[1-9]|1[0-2])|"
                     r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[-_ ]?20\d{2})$",
                     "", name.stem, flags=re.IGNORECASE)
-    source = json.dumps([family, name.suffix, file.file_type, list(columns)], ensure_ascii=False)
+    parts = [family, name.suffix, file.file_type, list(columns)]
+    if sheet and sheet.multi_sheet:
+        parts.append(sheet.sheet_name)
+    source = json.dumps(parts, ensure_ascii=False)
     return hashlib.sha256(source.encode()).hexdigest()
 
 
@@ -138,3 +142,13 @@ def approve_interpretation(db, file, columns, expected_version, payload, *, auto
     template.auto_apply = auto_apply
     db.flush()
     return db.get(FileInterpretation, file.id, populate_existing=True)
+
+
+def validate_source_values(db, file, interpretation):
+    """Check posting roles against every imported value before accepting the binding."""
+    from backend.services.record_extractor import validate_monetary_bindings
+
+    roles = {field["source_column"]: field["role"] for field in interpretation.payload["fields"]}
+    rows = db.scalars(select(RawRecord.raw_data).where(RawRecord.file_id == file.id)
+                      .order_by(RawRecord.row_number, RawRecord.id)).yield_per(500)
+    validate_monetary_bindings(rows, roles, file.id, interpretation.version)

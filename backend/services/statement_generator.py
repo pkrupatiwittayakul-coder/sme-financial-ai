@@ -1,11 +1,24 @@
 """Generate financial statements from journal lines with evidence links."""
-from typing import List, Dict, Tuple
+from typing import List, Dict
+from decimal import Decimal, ROUND_HALF_UP
+from xml.sax.saxutils import escape
 from collections import defaultdict
 
-# Account classification for Balance Sheet derivation
-_BS_ASSET_PREFIXES = ("1",)          # 1xxx = Asset accounts
-_BS_LIABILITY_PREFIXES = ("2",)      # 2xxx = Liability accounts
-_IS_PREFIXES = ("4", "5")            # 4xxx revenue, 5xxx expenses → close to equity
+# A positive contribution increases the displayed line. Journal movements are debit minus credit.
+INCOME_LINES = {
+    "revenue": ("Revenue", "4000", "revenue", {"4000": -1}),
+    "cogs": ("Cost of Goods Sold", "5000", "cogs", {"5000": 1}),
+    "gross_profit": ("Gross Profit", "", "gross_profit", {"4000": -1, "5000": -1}),
+    "operating_expenses": ("Operating Expenses", "5100", "expense", {"5100": 1}),
+    "waste": ("Waste & Shrinkage", "5200", "expense", {"5200": 1}),
+    "net_profit": ("Net Profit", "", "net_profit", {"4000": -1, "5000": -1, "5100": -1, "5200": -1}),
+}
+BALANCE_SCOPE = ("This statement shows signed movements during the period. Ending balances require "
+                 "verified opening balances for assets, liabilities and equity.")
+
+
+def journal_cents(value):
+    return int((Decimal(str(value)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 def generate_trial_balance(journal_entries: List[Dict]) -> List[Dict]:
@@ -22,12 +35,12 @@ def generate_trial_balance(journal_entries: List[Dict]) -> List[Dict]:
                 balances[code] = {
                     "account_code": code,
                     "account_name": line["account_name"],
-                    "total_debit": 0.0,
-                    "total_credit": 0.0,
+                    "total_debit": 0,
+                    "total_credit": 0,
                     "entry_count": 0,
                 }
-            balances[code]["total_debit"] += line.get("debit", 0)
-            balances[code]["total_credit"] += line.get("credit", 0)
+            balances[code]["total_debit"] += journal_cents(line.get("debit", 0))
+            balances[code]["total_credit"] += journal_cents(line.get("credit", 0))
             balances[code]["entry_count"] += 1
 
     result = []
@@ -36,9 +49,9 @@ def generate_trial_balance(journal_entries: List[Dict]) -> List[Dict]:
         result.append({
             "account_code": code,
             "account_name": bal["account_name"],
-            "total_debit": round(bal["total_debit"], 2),
-            "total_credit": round(bal["total_credit"], 2),
-            "net_balance": round(net, 2),
+            "total_debit": bal["total_debit"] / 100,
+            "total_credit": bal["total_credit"] / 100,
+            "net_balance": net / 100,
             "entry_count": bal["entry_count"],
         })
 
@@ -54,78 +67,28 @@ def generate_income_statement(
     Generate Income Statement from journal lines.
     Returns structured IS with evidence.
     """
-    revenue = 0.0
-    cogs = 0.0
-    operating_expenses = 0.0
-    waste = 0.0
-
-    revenue_evidence = []
-    cogs_evidence = []
-
-    REVENUE_ACCOUNTS = {"4000"}
-    COGS_ACCOUNTS = {"5000"}
-    EXPENSE_ACCOUNTS = {"5100"}
-    WASTE_ACCOUNTS = {"5200"}
-
+    totals = defaultdict(int)
+    sources = defaultdict(set)
     for entry in journal_entries:
-        src_id = entry.get("source_record_id")
         for line in entry.get("lines", []):
-            code = line["account_code"]
-            credit = line.get("credit", 0)
-            debit = line.get("debit", 0)
+            account = line["account_code"]
+            totals[account] += journal_cents(line.get("debit", 0)) - journal_cents(line.get("credit", 0))
+            if entry.get("source_record_id") and (line.get("debit") or line.get("credit")):
+                sources[account].add(entry["source_record_id"])
 
-            if code in REVENUE_ACCOUNTS:
-                revenue += credit
-                if src_id:
-                    revenue_evidence.append(src_id)
-            elif code in COGS_ACCOUNTS:
-                cogs += debit
-                if src_id:
-                    cogs_evidence.append(src_id)
-            elif code in EXPENSE_ACCOUNTS:
-                operating_expenses += debit
-            elif code in WASTE_ACCOUNTS:
-                waste += debit
-
-    gross_profit = revenue - cogs
-    total_expenses = operating_expenses + waste
-    net_profit = gross_profit - total_expenses
-    gross_margin = (gross_profit / revenue * 100) if revenue > 0 else 0
-
-    lines = [
-        _stmt_line("Revenue",            revenue,            "4000", "revenue",           len(set(revenue_evidence))),
-        _stmt_line("Cost of Goods Sold", cogs,               "5000", "cogs",              len(set(cogs_evidence))),
-        _stmt_line("Gross Profit",        gross_profit,       "",     "gross_profit",       0),
-        _stmt_line("Operating Expenses",  operating_expenses, "5100", "expense",            0),
-        _stmt_line("Waste & Shrinkage",   waste,              "5200", "expense",            0),
-        _stmt_line("Net Profit",          net_profit,         "",     "net_profit",         0),
-    ]
-
-    return {
-        "period_label": period_label,
-        "statement_type": "income_statement",
-        "summary": {
-            "revenue": round(revenue, 2),
-            "cogs": round(cogs, 2),
-            "gross_profit": round(gross_profit, 2),
-            "gross_margin_pct": round(gross_margin, 1),
-            "operating_expenses": round(operating_expenses, 2),
-            "waste": round(waste, 2),
-            "net_profit": round(net_profit, 2),
-        },
-        "lines": lines,
-        "evidence_record_ids": list(set(revenue_evidence + cogs_evidence)),
-    }
-
-
-def _stmt_line(name, amount, account_code, line_type, evidence_count) -> Dict:
-    return {
-        "line_name": name,
-        "amount": round(amount, 2),
-        "account_code": account_code,
-        "line_type": line_type,
-        "evidence_count": evidence_count,
-    }
+    lines = []
+    summary = {}
+    for key, (name, account, kind, signs) in INCOME_LINES.items():
+        amount = sum(totals[code] * sign for code, sign in signs.items()) / 100
+        evidence = set().union(*(sources[code] for code in signs))
+        summary[key] = amount
+        lines.append({"line_name": name, "amount": amount, "account_code": account,
+                      "line_type": kind, "evidence_count": len(evidence), "evidence_key": key})
+    revenue = summary["revenue"]
+    summary["gross_margin_pct"] = round(summary["gross_profit"] * 100 / revenue, 1) if revenue > 0 else 0
+    all_sources = set().union(*(sources[code] for code in INCOME_LINES["net_profit"][3]))
+    return {"period_label": period_label, "statement_type": "income_statement",
+            "summary": summary, "lines": lines, "evidence_record_ids": sorted(all_sources)}
 
 
 def generate_exception_report(
@@ -168,63 +131,29 @@ def generate_balance_sheet(
     period_label: str,
     net_profit: float = 0.0,
 ) -> Dict:
-    """
-    Derive a simplified Balance Sheet from journal lines.
+    """Show signed period movements, including credit asset movements and actual equity postings."""
+    assets, liabilities, equity = [], [], []
+    for row in generate_trial_balance(journal_entries):
+        code = row["account_code"]
+        balance = row["net_balance"]
+        item = {"account_code": code, "account_name": row["account_name"], "amount": balance}
+        if code.startswith("1"):
+            assets.append(item)
+        elif code.startswith(("2", "3")):
+            item["amount"] = -balance
+            (liabilities if code.startswith("2") else equity).append(item)
 
-    Assets  = accounts 1xxx with a net debit balance
-    Liabilities = accounts 2xxx with a net credit balance
-    Equity  = retained earnings (prior equity) + net profit for the period.
-              We approximate retained earnings as Assets − Liabilities − Net Profit.
-    """
-    # Aggregate net balances per account
-    balances: Dict[str, Dict] = {}
-    for entry in journal_entries:
-        for line in entry.get("lines", []):
-            code = line["account_code"]
-            if code not in balances:
-                balances[code] = {
-                    "account_code": code,
-                    "account_name": line["account_name"],
-                    "net": 0.0,
-                }
-            balances[code]["net"] += line.get("debit", 0) - line.get("credit", 0)
-
-    assets: List[Dict] = []
-    liabilities: List[Dict] = []
-
-    for code, bal in sorted(balances.items()):
-        net = round(bal["net"], 2)
-        row = {"account_code": code, "account_name": bal["account_name"], "amount": abs(net)}
-        if any(code.startswith(p) for p in _BS_ASSET_PREFIXES) and net > 0:
-            assets.append(row)
-        elif any(code.startswith(p) for p in _BS_LIABILITY_PREFIXES) and net < 0:
-            liabilities.append(row)
-
-    total_assets = round(sum(a["amount"] for a in assets), 2)
-    total_liabilities = round(sum(l["amount"] for l in liabilities), 2)
-
-    # Retained earnings = total assets − liabilities − current net profit
-    retained_earnings = round(total_assets - total_liabilities - net_profit, 2)
-    total_equity = round(retained_earnings + net_profit, 2)
-    total_liab_equity = round(total_liabilities + total_equity, 2)
-
-    return {
-        "period_label": period_label,
-        "statement_type": "balance_sheet",
-        "assets": assets,
-        "liabilities": liabilities,
-        "equity": [
-            {"account_name": "Retained Earnings (prior periods)", "amount": retained_earnings},
-            {"account_name": f"Net Profit — {period_label}", "amount": round(net_profit, 2)},
-        ],
-        "totals": {
-            "total_assets": total_assets,
-            "total_liabilities": total_liabilities,
-            "total_equity": total_equity,
-            "total_liabilities_and_equity": total_liab_equity,
-            "balanced": abs(total_assets - total_liab_equity) < 0.02,
-        },
-    }
+    equity.append({"account_name": f"Net Profit — {period_label}", "amount": round(net_profit, 2)})
+    total_assets = round(sum(row["amount"] for row in assets), 2)
+    total_liabilities = round(sum(row["amount"] for row in liabilities), 2)
+    total_equity = round(sum(row["amount"] for row in equity), 2)
+    combined = round(total_liabilities + total_equity, 2)
+    return {"period_label": period_label, "statement_type": "balance_sheet",
+            "basis": "period_movements", "scope_note": BALANCE_SCOPE, "assets": assets,
+            "liabilities": liabilities, "equity": equity,
+            "totals": {"total_assets": total_assets, "total_liabilities": total_liabilities,
+                       "total_equity": total_equity, "total_liabilities_and_equity": combined,
+                       "balanced": total_assets == combined}}
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -288,13 +217,18 @@ def generate_pdf_report(
     elements.append(Spacer(1, 4))
     title_map = {
         "income_statement": "Income Statement",
-        "balance_sheet":    "Balance Sheet",
+        "balance_sheet":    "Balance Sheet — Period Movements",
         "trial_balance":    "Trial Balance",
     }
     elements.append(Paragraph(title_map.get(statement_type, statement_type.replace("_", " ").title()), title_style))
     period_label = data.get("period_label", "")
-    elements.append(Paragraph(f"{company_name} · {period_label} · {currency}", sub_style))
+    elements.append(Paragraph(escape(f"{company_name} · {period_label} · {currency}"), sub_style))
     elements.append(HRFlowable(width="100%", thickness=1, color=BRAND, spaceAfter=10))
+
+    for note in (data.get("scope_note"), data.get("review_note")):
+        if note:
+            elements.append(Paragraph(escape(note), body_style))
+            elements.append(Spacer(1, 6))
 
     col_w = [11*cm, 5*cm]
     hdr_style = TableStyle([
@@ -378,7 +312,7 @@ def generate_pdf_report(
 
     elif statement_type == "trial_balance":
         rows = [["Code", "Account", "Debit", "Credit", "Net"]]
-        for r in data:
+        for r in data["trial_balance"]:
             rows.append([
                 r["account_code"], r["account_name"],
                 fmt(r["total_debit"]), fmt(r["total_credit"]), fmt(r["net_balance"]),
@@ -401,7 +335,7 @@ def generate_pdf_report(
 
     elements.append(Spacer(1, 16))
     elements.append(Paragraph(
-        f"Generated by Ledger Spark AI · {period_label}",
+        escape(f"Generated by Ledger Spark AI · {period_label}"),
         ParagraphStyle("footer", fontName="Helvetica", fontSize=8, textColor=INK3),
     ))
 

@@ -93,8 +93,11 @@ def design_from_file(
             base = {"entities": [{"entity_key": meaning["entity_key"], "label": "Unresolved source row",
                                   "category": "Unresolved", "department": "Unassigned",
                                   "objective": meaning["description"], "confidence": 0.0}], "relations": []}
+        elif meaning["record_kind"] == "custom":
+            base = {"entities": [{"entity_key": meaning["entity_key"], "category": "Evidence",
+                                  "department": "Finance", "objective": meaning["description"]}], "relations": []}
         else:
-            base = _fallback_design(meaning["record_kind"], columns, sample_rows)
+            base = _fallback_design(meaning)
         graph = _ensure_payload_shape(base, file_type, file_id)
 
     return _bind_row_entity(graph, meaning, source)
@@ -109,6 +112,20 @@ def design_from_interpretation(payload: Dict, file_id: Optional[int]) -> Dict:
               "objective": payload["description"], "department": "Unspecified"}
     graph = _ensure_payload_shape({"entities": [entity]}, kind, file_id)
     return _bind_row_entity(graph, payload, "company_template")
+
+
+def trusted_file_design(db, file, columns, meaning):
+    """Restore reviewed graph metadata only for this company's explicitly trusted source layout."""
+    from backend.services import design_memory
+    from backend.services.file_interpretation import layout_signature
+
+    cached = design_memory.lookup(db, file.file_type or "unknown", columns, file.period.company.user_id,
+                                  scope=f"{file.period.company_id}:{layout_signature(file, columns)}")
+    if cached and cached["payload"].get("interpretation") == meaning:
+        graph = _ensure_payload_shape(cached["payload"], meaning["record_kind"], file.id)
+        if any(e["entity_key"] == meaning["entity_key"] for e in graph["entities"]):
+            return _bind_row_entity(graph, meaning, "company_template")
+    return design_from_interpretation(meaning, file.id)
 
 
 def _bind_row_entity(graph: Dict, meaning: Dict, source: str) -> Dict:
@@ -228,127 +245,52 @@ def _llm_design(file_type: str, columns: List[str], sample_rows: List[Dict]) -> 
 
 
 # ── Fallback (no API key / API error) ───────────────────────────────────────
-def _fallback_design(file_type: str, columns: List[str], sample_rows: List[Dict]) -> Dict:
-    """Pick a sensible entity set from the file_type and column names."""
-    cols_lower = [c.lower() for c in columns]
-    entities: List[Dict] = []
-    relations: List[Dict] = []
+def _fallback_design(meaning: Dict) -> Dict:
+    """Suggest only the row concept, supported accounting outputs and evidenced master keys."""
+    kind, key = meaning["record_kind"], meaning["entity_key"]
+    row_info = {
+        "sales": ("Sales transaction", "Transaction", "Sales"),
+        "purchase": ("Supplier invoice line", "Document", "Procurement"),
+        "inventory": ("Inventory movement", "Event", "Inventory"),
+        "coa": ("Chart of accounts", "GL", "Finance"),
+    }
+    label, category, department = row_info[kind]
+    entities = [{"entity_key": key, "label": label, "category": category, "department": department,
+                 "objective": meaning["description"]}]
+    relations = []
+    if kind == "coa":
+        return {"entities": entities, "relations": relations}
 
-    def push(key, label, category, obj, dept, attrs, conf=0.7):
-        entities.append({
-            "entity_key": key, "label": label, "category": category,
-            "objective": obj, "department": dept,
-            "constraints": {"primary_key": attrs[0]["k"] if attrs else None,
-                            "required": [a["k"] for a in attrs[:3]],
-                            "unique": [], "value_rules": []},
-            "attributes": attrs, "confidence": conf,
-        })
+    roles = {field["role"] for field in meaning["fields"]}
+    master_roles = {
+        "branch_id": ("Branch", "Location", "Operations", "sold_at"),
+        "sku_id": ("SKU", "Master", "Inventory", {"sales": "sold_as", "purchase": "stocked_via",
+                                                 "inventory": "tracked_in"}[kind]),
+        "supplier_id": ("Supplier", "Master", "Procurement", "issues"),
+        "customer_id": ("Customer", "Master", "Sales", "places"),
+    }
+    for role, (master, group, dept, relation) in master_roles.items():
+        if role not in roles:
+            continue
+        field = next(f for f in meaning["fields"] if f["role"] == role)
+        entities.append({"entity_key": master, "category": group, "department": dept,
+                         "objective": f"Identify the {master.lower()} referenced by {field['source_column']}.",
+                         "attributes": [{"k": role, "desc": field["description"]}]})
+        relations.append({"from_key": master, "to_key": key, "label": relation, "cardinality": "1—N",
+                          "objective": f"Source rows refer to this {master.lower()} through {field['source_column']}."})
 
-    if file_type == "sales":
-        push("Customer", "Customer", "Master",
-             "Identifies the buyers placing orders so Sales can analyse repeat business and credit risk.",
-             "Sales",
-             [{"k":"customer_id","t":"PK·int","desc":"Stable id"},
-              {"k":"name","t":"string","desc":"Customer name"}], 0.8)
-        push("Branch", "Branch", "Location",
-             "Where the sale occurred — used by Operations for store-level performance.",
-             "Operations",
-             [{"k":"branch_id","t":"PK·string","desc":"Branch code"},
-              {"k":"name","t":"string","desc":"Branch label"}], 0.75)
-        push("SKU", "Product / SKU", "Master",
-             "What was sold; lets Finance compute COGS and Operations track demand.",
-             "Inventory",
-             [{"k":"sku","t":"PK·string","desc":"SKU code"},
-              {"k":"product_name","t":"string","desc":"Display name"}], 0.85)
-        push("SalesTxn", "Sales Transaction", "Transaction",
-             "Each sale event the Sales team needs to recognise as revenue.",
-             "Sales",
-             [{"k":"invoice_no","t":"PK·string","desc":"Doc id"},
-              {"k":"date","t":"date","desc":"Sale date"},
-              {"k":"total","t":"decimal","desc":"Gross amount"},
-              {"k":"customer_id","t":"FK→Customer","desc":"Buyer"}], 0.9)
-        relations += [
-            {"from_key":"Customer","to_key":"SalesTxn","label":"places","cardinality":"1—N",
-             "objective":"A customer can place many sales transactions.","confidence":0.9},
-            {"from_key":"Branch","to_key":"SalesTxn","label":"sold_at","cardinality":"1—N",
-             "objective":"A branch hosts many sales.","confidence":0.85},
-            {"from_key":"SKU","to_key":"SalesTxn","label":"sold_as","cardinality":"1—N",
-             "objective":"A SKU appears in many sales.","confidence":0.85},
-            {"from_key":"SalesTxn","to_key":"Journal","label":"generates","cardinality":"1—1",
-             "objective":"Each sale must produce a journal entry.","confidence":0.99},
-        ]
-
-    elif file_type == "purchase":
-        push("Supplier","Supplier","Master",
-             "Vendors providing goods/services — Procurement and Finance use this to manage AP.",
-             "Procurement",
-             [{"k":"supplier_id","t":"PK·int","desc":"Stable id"},
-              {"k":"name","t":"string","desc":"Supplier name"}], 0.85)
-        push("Purchase","Supplier Invoice","Document",
-             "Recorded so Finance can pay suppliers on time and recognise expense/inventory.",
-             "Procurement",
-             [{"k":"invoice_no","t":"PK·string","desc":"Doc id"},
-              {"k":"date","t":"date","desc":"Invoice date"},
-              {"k":"total","t":"decimal","desc":"Total payable"},
-              {"k":"supplier_id","t":"FK→Supplier","desc":"Vendor"}], 0.9)
-        relations += [
-            {"from_key":"Supplier","to_key":"Purchase","label":"issues","cardinality":"1—N",
-             "objective":"A supplier issues many invoices.","confidence":0.9},
-            {"from_key":"Purchase","to_key":"Journal","label":"generates","cardinality":"1—1",
-             "objective":"Each invoice yields one journal entry.","confidence":0.99},
-        ]
-
-    elif file_type == "inventory":
-        push("SKU","Product / SKU","Master",
-             "What is in stock — Inventory uses this to track quantity & value.",
-             "Inventory",
-             [{"k":"sku","t":"PK·string","desc":"SKU"},
-              {"k":"product_name","t":"string","desc":"Name"}], 0.85)
-        push("Inventory","Inventory Movement","Event",
-             "Every in/out/waste movement so Operations and Finance can reconcile stock.",
-             "Inventory",
-             [{"k":"sku","t":"FK→SKU","desc":"Item"},
-              {"k":"qty_in","t":"decimal","desc":"Received"},
-              {"k":"qty_out","t":"decimal","desc":"Issued"},
-              {"k":"qty_waste","t":"decimal","desc":"Scrap"}], 0.85)
-        relations += [
-            {"from_key":"SKU","to_key":"Inventory","label":"tracked_in","cardinality":"1—N",
-             "objective":"Each SKU has many stock movements.","confidence":0.9},
-            {"from_key":"Inventory","to_key":"Journal","label":"generates","cardinality":"1—1",
-             "objective":"Inventory movements may post adjustment journals.","confidence":0.8},
-        ]
-
-    elif file_type == "bank":
-        push("Bank","Bank Transaction","Event",
-             "Bank line items used by Finance to reconcile cash to the GL.",
-             "Finance",
-             [{"k":"date","t":"date","desc":"Posting date"},
-              {"k":"description","t":"string","desc":"Narrative"},
-              {"k":"debit","t":"decimal","desc":"Out"},
-              {"k":"credit","t":"decimal","desc":"In"}], 0.9)
-        relations += [
-            {"from_key":"Bank","to_key":"Journal","label":"generates","cardinality":"1—1",
-             "objective":"Each bank line maps to one journal entry.","confidence":0.85},
-        ]
-
-    # Always include Journal + Account
-    push("Journal","Journal Entry","GL",
-         "The accounting record of every business event — Finance posts to GL accounts.",
-         "Finance",
-         [{"k":"entry_id","t":"PK·int","desc":"Entry id"},
-          {"k":"date","t":"date","desc":"Posting date"},
-          {"k":"description","t":"text","desc":"Narrative"}], 0.95)
-    push("Account","Chart of Accounts","GL",
-         "Standard GL accounts used to classify journal lines.",
-         "Finance",
-         [{"k":"code","t":"PK·string","desc":"Account code"},
-          {"k":"name","t":"string","desc":"Account name"},
-          {"k":"type","t":"enum","desc":"Asset/Liab/Eq/Rev/Exp"}], 0.95)
-    relations.append(
-        {"from_key":"Journal","to_key":"Account","label":"posts_to","cardinality":"N—N",
-         "objective":"Each journal line posts to a GL account.","confidence":0.99}
-    )
-
+    entities.extend([
+        {"entity_key": "Journal", "label": "Journal entry", "category": "GL", "department": "Finance",
+         "objective": "Record the double-entry postings supported by the approved source roles."},
+        {"entity_key": "Account", "label": "General ledger account", "category": "GL", "department": "Finance",
+         "objective": "Group debits and credits by ledger account."},
+    ])
+    relations.extend([
+        {"from_key": key, "to_key": "Journal", "label": "generates", "cardinality": "0—1",
+         "objective": "A row can support a journal entry when a posting rule applies."},
+        {"from_key": "Journal", "to_key": "Account", "label": "posts_to", "cardinality": "N—N",
+         "objective": "Each journal line identifies a ledger account."},
+    ])
     return {"entities": entities, "relations": relations}
 
 

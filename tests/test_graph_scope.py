@@ -98,9 +98,8 @@ class GraphScopeTests(TestCase):
             meaning = db.get(FileInterpretation, self.file_id)
             self.assertEqual((meaning.status, meaning.version), ("proposed", 1))
         approved = self.client.post(base + "/approve", headers=self.owner_headers)
-        self.assertEqual(approved.status_code, 200, approved.text)
-        self.assertEqual(approved.json()["scope"], "diagram")
-        self.assertEqual(approved.json()["pending_file_ids"], [self.file_id])
+        self.assertEqual(approved.status_code, 409, approved.text)
+        self.assertEqual(approved.json()["detail"]["pending_file_ids"], [self.file_id])
         with self.sessions() as db:
             meaning = db.get(FileInterpretation, self.file_id)
             self.assertEqual((meaning.status, meaning.version), ("proposed", 1))

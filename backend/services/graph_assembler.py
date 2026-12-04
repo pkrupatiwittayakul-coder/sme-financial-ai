@@ -21,6 +21,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from backend.services.ontology_review import active_design
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -52,14 +53,14 @@ def persist_design(
         db.query(EntityDesign).filter(
             EntityDesign.period_id == period_id,
             EntityDesign.status.in_(["proposed", "approved"]),
-            EntityDesign.source.in_(["llm", "memory", "fallback"]),
+            EntityDesign.source.in_(["llm", "memory", "fallback", "company_template", "interpretation"]),
         ).delete(synchronize_session=False)
         db.query(EntityRelationDesign).filter(
             EntityRelationDesign.period_id == period_id,
             EntityRelationDesign.status.in_(["proposed", "approved"]),
-            EntityRelationDesign.source.in_(["llm", "memory", "fallback"]),
+            EntityRelationDesign.source.in_(["llm", "memory", "fallback", "company_template", "interpretation"]),
         ).delete(synchronize_session=False)
-        db.commit()
+        db.flush()
 
     existing_keys = {
         r.entity_key for r in db.query(EntityDesign).filter(
@@ -119,29 +120,17 @@ def persist_design(
         existing_rel.add(sig)
         n_rel += 1
 
-    db.commit()
+    db.flush()
     return {"entities_persisted": n_ent, "relations_persisted": n_rel}
 
 
 # ── Assemble graph payload for the frontend ─────────────────────────────────
 def assemble_graph(db: Session, period_id: int) -> Dict:
-    designs = (
-        db.query(EntityDesign)
-        .filter(EntityDesign.period_id == period_id)
-        .order_by(EntityDesign.id.asc())
-        .all()
-    )
-    relations = (
-        db.query(EntityRelationDesign)
-        .filter(EntityRelationDesign.period_id == period_id)
-        .all()
-    )
+    designs, relations = active_design(db, period_id)
 
     # Instance-level counts to surface on each node
-    entity_rows = db.query(Entity).filter(Entity.period_id == period_id).all()
-    instance_counts: Dict[str, int] = defaultdict(int)
-    for e in entity_rows:
-        instance_counts[e.entity_type] += 1
+    instance_counts = dict(db.query(Entity.entity_type, func.count(Entity.id)).filter_by(period_id=period_id)
+                           .group_by(Entity.entity_type).all())
 
     files = db.query(FileModel.id, FileModel.filename).filter(FileModel.period_id == period_id).all()
     filenames = dict(files)
@@ -187,23 +176,8 @@ def assemble_graph(db: Session, period_id: int) -> Dict:
                 .filter(FileModel.period_id == period_id)
                 .order_by(FileInterpretation.file_id).all())
     meanings = [row for row in file_meanings if row.status == "approved"]
-    current_keys = {row.payload["entity_key"] for row in file_meanings}
-    approved_files = {row.file_id for row in meanings}
-    nonposting_kinds = defaultdict(set)
-    for row in meanings:
-        nonposting_kinds[row.payload["entity_key"]].add(row.payload["record_kind"])
-
     nodes: List[Dict] = []
-    valid_keys = set()
     for d in designs:
-        if d.status == "rejected":
-            continue
-        original_row = d.entity_key == "UnresolvedRow" or any(
-            "source_column" in attr for attr in (d.attributes or []) if isinstance(attr, dict)
-        )
-        if d.source_file_id in approved_files and original_row and d.entity_key not in current_keys:
-            continue
-        valid_keys.add(d.entity_key)
         nodes.append({
             "id": d.entity_key,
             "design_id": d.id,
@@ -231,19 +205,12 @@ def assemble_graph(db: Session, period_id: int) -> Dict:
         payload = meaning.payload
         key = payload["entity_key"]
         if key not in by_key:
-            idx = len(nodes)
-            node = {"id": key, "design_id": None, "label": key, "type": "Row entity",
-                    "category": "Row entity", "objective": payload["description"], "department": "",
-                    "constraints": {}, "x": 80 + (idx % 4) * 230, "y": 40 + (idx // 4) * 180,
-                    "color": "#0E766E", "conf": None, "status": "approved",
-                    "source": "interpretation", "user_notes": "", "count": 0, "attrs": []}
-            by_key[key] = node
-            nodes.append(node)
-            valid_keys.add(key)
+            continue
         node = by_key[key]
         if "interpretation_files" not in node:
             node["interpretation_files"] = []
-            node["attrs"] = []
+            node["count"] = 0
+            node["attrs"] = [a for a in node["attrs"] if isinstance(a, dict) and a.get("k") and "source_column" not in a]
         node["interpretation_files"].append({
             "file_id": meaning.file_id, "filename": filenames[meaning.file_id],
             "status": meaning.status, "version": meaning.version,
@@ -258,11 +225,6 @@ def assemble_graph(db: Session, period_id: int) -> Dict:
 
     edges: List[Dict] = []
     for i, r in enumerate(relations, 1):
-        if r.status == "rejected" or r.from_key not in valid_keys or r.to_key not in valid_keys:
-            continue
-        if (nonposting_kinds.get(r.from_key) and nonposting_kinds[r.from_key] <= {"custom", "coa"}
-                and r.to_key in {"Journal", "JournalEntry"} and r.label == "generates"):
-            continue
         edges.append({
             "id": f"e{i}-{r.id}",
             "rel_id": r.id,
@@ -288,4 +250,7 @@ def assemble_graph(db: Session, period_id: int) -> Dict:
         "edited_nodes": sum(1 for n in nodes if n["status"] == "edited"),
         "user_added_edges": sum(1 for e in edges if e["status"] == "user_added"),
     }
-    return {"nodes": nodes, "edges": edges, "summary": summary}
+    rejected = [{"design_id": n.id, "id": n.entity_key, "label": n.label or n.entity_key}
+                for n in db.query(EntityDesign.id, EntityDesign.entity_key, EntityDesign.label)
+                .filter_by(period_id=period_id, status="rejected").order_by(EntityDesign.entity_key)]
+    return {"nodes": nodes, "edges": edges, "summary": summary, "rejected_nodes": rejected}

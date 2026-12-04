@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.database import (
-    AgentValidation, Base, BusinessRecord, Company, File, JournalEntry,
+    AgentValidation, Base, BusinessRecord, Company, EntityDesign, File, FileInterpretation, JournalEntry, PeriodOntologyApproval,
     JournalLine, Period, User, get_db,
 )
 from backend.main import app
@@ -62,6 +62,12 @@ class PredictiveReportTests(unittest.TestCase):
             self.db.add(source)
             self.db.flush()
             self.files[key] = source
+            self.db.add(EntityDesign(period_id=period.id, entity_key=record_type, status="approved"))
+            self.db.add(FileInterpretation(file_id=source.id, status="approved", source="user",
+                                           signature=file_type, payload={"entity_key": record_type, "record_kind": file_type}))
+            self.db.flush()
+            from backend.services.ontology_review import review_state
+            self.db.merge(PeriodOntologyApproval(period_id=period.id, signature=review_state(self.db, period.id)["signature"]))
         source = self.files[key]
         record = BusinessRecord(
             file_id=source.id, date=day, record_type=record_type,

@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, Boolean, Column, Integer, String, Float, Text, DateTime, ForeignKey, JSON
+from sqlalchemy import create_engine, Boolean, Column, Integer, String, Float, Text, DateTime, ForeignKey, JSON, UniqueConstraint
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
 from datetime import datetime
@@ -61,6 +61,22 @@ class Period(Base):
     files = relationship("File", back_populates="period")
 
 
+class PeriodOntologyApproval(Base):
+    __tablename__ = "period_ontology_approvals"
+    period_id = Column(Integer, ForeignKey("periods.id"), primary_key=True)
+    signature = Column(String(64), nullable=False)
+
+
+class ReportingWindow(Base):
+    """An owner-selected reporting window takes precedence over dates inferred from uploads."""
+    __tablename__ = "reporting_windows"
+    __table_args__ = (UniqueConstraint("company_id", "start_date", "end_date"),)
+    period_id = Column(Integer, ForeignKey("periods.id"), primary_key=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False)
+    start_date = Column(String, nullable=False)
+    end_date = Column(String, nullable=False)
+
+
 class File(Base):
     __tablename__ = "files"
     id = Column(Integer, primary_key=True, index=True)
@@ -76,6 +92,7 @@ class File(Base):
     raw_records = relationship("RawRecord", back_populates="file")
     column_mappings = relationship("ColumnMapping", back_populates="file")
     interpretation = relationship("FileInterpretation", uselist=False, viewonly=True)
+    sheet = relationship("FileSheet", uselist=False, viewonly=True)
 
     @property
     def effective_kind(self):
@@ -85,6 +102,14 @@ class File(Base):
         if self.interpretation.status == "approved":
             return self.interpretation.payload["record_kind"]
         return "unknown"
+
+
+class FileSheet(Base):
+    __tablename__ = "file_sheets"
+    file_id = Column(Integer, ForeignKey("files.id"), primary_key=True)
+    original_filename = Column(String, nullable=False)
+    sheet_name = Column(String)
+    multi_sheet = Column(Boolean, nullable=False, default=False)
 
 
 class ColumnMapping(Base):

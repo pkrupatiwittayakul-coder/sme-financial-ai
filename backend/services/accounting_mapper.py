@@ -1,5 +1,6 @@
 """Map validated business events to double-entry journal entries."""
 from typing import List, Dict, Optional
+from decimal import Decimal, ROUND_HALF_UP
 
 
 # Default chart of accounts (used if no COA file uploaded)
@@ -23,7 +24,7 @@ def map_record_to_journal(rec: Dict, period_id: int) -> Optional[Dict]:
     rtype = rec.get("record_type")
     nd = rec.get("normalized_data", {})
     amount = rec.get("amount", 0)
-    if amount <= 0:
+    if rtype != "InventoryMovement" and amount <= 0:
         return None
 
     entry = {
@@ -44,7 +45,7 @@ def map_record_to_journal(rec: Dict, period_id: int) -> Optional[Dict]:
         entry["lines"].append(_line("1100", "Cash & Bank", debit=sales))
         entry["lines"].append(_line("4000", "Sales Revenue", credit=sales))
         # Dr COGS  Cr Inventory
-        if cogs > 0:
+        if cogs != 0:
             entry["lines"].append(_line("5000", "Cost of Goods Sold", debit=cogs))
             entry["lines"].append(_line("1300", "Inventory", credit=cogs))
 
@@ -59,7 +60,7 @@ def map_record_to_journal(rec: Dict, period_id: int) -> Optional[Dict]:
         waste = nd.get("quantity_waste", 0)
         unit_cost = nd.get("unit_cost", 0)
         if waste > 0 and unit_cost > 0:
-            waste_val = waste * unit_cost
+            waste_val = Decimal(str(waste)) * Decimal(str(unit_cost))
             entry["description"] = f"Inventory waste: {nd.get('sku_id','?')}"
             entry["lines"].append(_line("5200", "Waste & Shrinkage", debit=waste_val))
             entry["lines"].append(_line("1300", "Inventory", credit=waste_val))
@@ -73,12 +74,10 @@ def map_record_to_journal(rec: Dict, period_id: int) -> Optional[Dict]:
 
 
 def _line(code: str, name: str, debit: float = 0, credit: float = 0) -> Dict:
-    return {
-        "account_code": code,
-        "account_name": name,
-        "debit": round(debit, 2),
-        "credit": round(credit, 2),
-    }
+    # Round the signed posting once so both sides of a half-cent event agree.
+    net = (Decimal(str(debit)) - Decimal(str(credit))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return {"account_code": code, "account_name": name,
+            "debit": float(net) if net > 0 else 0.0, "credit": float(-net) if net < 0 else 0.0}
 
 
 def map_all_records(records: List[Dict], period_id: int) -> List[Dict]:

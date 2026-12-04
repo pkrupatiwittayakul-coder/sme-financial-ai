@@ -15,6 +15,9 @@ from backend.database import (
 )
 from backend.services.auth_service import get_current_user
 from backend.services.graph_assembler import assemble_graph
+from backend.services.ontology_review import review_state
+from backend.api.entity_design import OntologyApproval, approve_design
+from backend.api.records import require_owned_period
 
 router = APIRouter()
 
@@ -44,12 +47,17 @@ NODE_POSITIONS = {
 }
 
 
-def _company_period(db: Session, company_id: int, user_id: int) -> Period:
+def _company_period(db: Session, company_id: int, user_id: int, period_id: int | None = None) -> Period:
     company = db.query(Company).filter(
         Company.id == company_id, Company.user_id == user_id
     ).first()
     if not company:
         raise HTTPException(404, "Company not found")
+    if period_id is not None:
+        period = db.query(Period).filter_by(id=period_id, company_id=company_id).one_or_none()
+        if period is None:
+            raise HTTPException(404, "Period not found")
+        return period
     period = (
         db.query(Period)
         .filter(Period.company_id == company_id)
@@ -64,11 +72,13 @@ def _company_period(db: Session, company_id: int, user_id: int) -> Period:
 @router.get("/companies/{company_id}/ontology")
 def get_ontology(
     company_id: int,
+    period_id: int | None = None,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    period = _company_period(db, company_id, current_user.id)
+    period = _company_period(db, company_id, current_user.id, period_id)
     period_id = period.id
+    review = review_state(db, period_id)
 
     # Prefer LLM-designed entities when present (MVP v2 two-sequence flow)
     have_designs = db.query(EntityDesign).filter(
@@ -77,18 +87,20 @@ def get_ontology(
     has_meanings = (db.query(FileInterpretation.file_id)
                     .join(FileModel, FileModel.id == FileInterpretation.file_id)
                     .filter(FileModel.period_id == period_id).first())
-    if have_designs or has_meanings:
+    if have_designs or has_meanings or review["status"] == "empty":
         graph = assemble_graph(db, period_id)
         return {
             "period": {
                 "id": period.id,
                 "label": period.label,
-                "status": period.status,
+                "status": "confirmed" if review["status"] == "approved" else "open",
                 "start_date": period.start_date,
                 "end_date": period.end_date,
             },
             "company_id": company_id,
+            "review": review,
             "nodes": graph["nodes"],
+            "rejected_nodes": graph["rejected_nodes"],
             "edges": graph["edges"],
             "summary": graph["summary"],
             "source": "design",
@@ -271,11 +283,12 @@ def get_ontology(
         "period": {
             "id": period.id,
             "label": period.label,
-            "status": period.status,
+            "status": "confirmed" if review["status"] == "approved" else "open",
             "start_date": period.start_date,
             "end_date": period.end_date,
         },
         "company_id": company_id,
+        "review": review,
         "nodes": nodes,
         "edges": edges,
         "summary": summary,
@@ -285,32 +298,8 @@ def get_ontology(
 @router.post("/pipeline/{period_id}/confirm")
 def confirm_ontology(
     period_id: int,
+    approval: OntologyApproval | None = None,
     db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    period: Period = Depends(require_owned_period),
 ):
-    period = db.query(Period).get(period_id)
-    if not period:
-        raise HTTPException(404, "Period not found")
-    company = db.query(Company).filter(
-        Company.id == period.company_id, Company.user_id == current_user.id
-    ).first()
-    if not company:
-        raise HTTPException(403, "Not authorised for this period")
-
-    pending = (db.query(FileModel.id)
-               .outerjoin(FileInterpretation, FileInterpretation.file_id == FileModel.id)
-               .filter(FileModel.period_id == period_id,
-                       (FileInterpretation.file_id.is_(None)) | (FileInterpretation.status != "approved"))
-               .order_by(FileModel.id).all())
-    if pending:
-        raise HTTPException(409, {"message": "Review each file meaning before confirming this period.",
-                                  "pending_file_ids": [row.id for row in pending]})
-    period.status = "confirmed"
-    db.commit()
-    journals = db.query(JournalEntry).filter(JournalEntry.period_id == period_id).count()
-    return {
-        "period_id": period_id,
-        "status": period.status,
-        "journals_posted": journals,
-        "message": "File meanings confirmed for this period.",
-    }
+    return approve_design(period_id, approval, db, period)

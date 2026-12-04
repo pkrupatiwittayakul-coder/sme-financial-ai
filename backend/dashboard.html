@@ -291,7 +291,13 @@ a{color:inherit;text-decoration:none}
   .kpi-grid{grid-template-columns:1fr 1fr}
   .pipeline{grid-template-columns:1fr 1fr}
   #graphScreen.visible{grid-template-columns:1fr}
-  .graph-shell{grid-template-columns:1fr}
+  .graph-shell{grid-template-columns:minmax(0,1fr);height:auto}
+  .graph-canvas{height:430px}
+  .main-area{padding:20px 16px 40px}
+  #tabIs > div,#tabBs > div{grid-template-columns:1fr!important}
+  #tabChat .msg-row{max-width:95%}
+  .entity-grid{grid-template-columns:repeat(2,1fr)}
+  #tabChat .row,#graphCanvas .graph-toolbar{flex-wrap:wrap}
 }
 .meaning-form{display:grid;gap:16px}
 .meaning-form label{display:grid;gap:5px;font-size:13px;font-weight:650}
@@ -313,6 +319,7 @@ a{color:inherit;text-decoration:none}
 .meaning-table tbody th{max-width:220px;overflow-wrap:anywhere}
 .meaning-table th small{display:block;font-weight:400;color:var(--ink-3);margin-top:3px}
 
+.workspace-dialog{border:1px solid var(--line);border-radius:14px;padding:24px;color:var(--ink);width:min(94vw,680px);max-height:80vh;overflow:auto;margin:auto}.workspace-dialog::backdrop{background:rgba(23,22,39,.45)}.workspace-dialog h3{margin-bottom:14px}.workspace-dialog form{display:grid;gap:12px}.workspace-dialog label{display:grid;gap:5px}.workspace-dialog input,.sb-ctx-row select,#chatCompare{max-width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--ink)}.workspace-dialog table{border-collapse:collapse;width:100%;font-size:13px;margin:12px 0;overflow-wrap:anywhere}.workspace-dialog th,.workspace-dialog td{padding:6px;text-align:left;border-bottom:1px solid var(--line)}.workspace-dialog dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px}.workspace-dialog dd{margin:0;overflow-wrap:anywhere}.evidence-link{border:0;background:transparent;text-decoration:underline;color:var(--brand);font:inherit;cursor:pointer;text-align:left}.evidence-source{margin:5px 0}.msg-bubble{white-space:pre-line}
 </style>
 </head>
 <body>
@@ -330,7 +337,6 @@ a{color:inherit;text-decoration:none}
     <nav class="nav-links">
       <a href="#how">How it works</a>
       <a href="#features">Features</a>
-      <a href="#pricing">Pricing</a>
     </nav>
     <div class="spacer"></div>
     <button class="btn btn-ghost btn-sm" onclick="goScreen('auth');switchAuthMode('login')">Sign in</button>
@@ -346,19 +352,19 @@ a{color:inherit;text-decoration:none}
     <div class="shell" style="position:relative;display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center">
       <div>
         <div class="row" style="margin-bottom:22px">
-          <span class="chip chip-spark"><span class="dot dot-pulse"></span> Schema mapper &middot; validation &middot; journals</span>
+          <span class="chip chip-spark"><span class="dot dot-pulse"></span> Source meanings &middot; validation &middot; journals</span>
         </div>
         <h1 style="font-size:60px;line-height:1.04;letter-spacing:-.025em;font-weight:800">
-          Spreadsheet chaos<br>
-          <span class="gradient-text">to audit-ready</span><br>
+          From source files<br>
+          <span class="gradient-text">to traceable</span><br>
           statements.
         </h1>
         <p style="font-size:17px;color:var(--ink-2);max-width:520px;margin-top:22px;line-height:1.55">
-          Drop in your sales, purchases and inventory files &mdash; Ledger Spark&apos;s engine maps columns, validates entries, and generates a P&amp;L and trial balance you can hand to your auditor.
+          Define what unfamiliar exports mean, approve their ontology, and trace your financial statements back to the original rows.
         </p>
         <div class="row" style="margin-top:30px;gap:12px">
           <button class="btn btn-spark btn-lg" onclick="goScreen('auth');switchAuthMode('signup')">
-            Start free
+            Create workspace
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
           </button>
           <button class="btn btn-outline btn-lg" onclick="goScreen('auth');switchAuthMode('login')">
@@ -369,11 +375,11 @@ a{color:inherit;text-decoration:none}
         <div class="row" style="margin-top:24px;gap:18px;color:var(--ink-3);font-size:13px;flex-wrap:wrap">
           <span class="row" style="gap:6px">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-            No card required
+            Reviewable file meanings
           </span>
           <span class="row" style="gap:6px">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-            Your data stays yours
+            Source-linked journals
           </span>
           <span class="row" style="gap:6px">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
@@ -390,17 +396,12 @@ a{color:inherit;text-decoration:none}
             <span style="width:10px;height:10px;border-radius:50%;background:#FF5F57"></span>
             <span style="width:10px;height:10px;border-radius:50%;background:#FEBC2E"></span>
             <span style="width:10px;height:10px;border-radius:50%;background:#28C840"></span>
-            <span style="margin-left:8px;font-family:var(--mono);font-size:11px;color:#8B7FC9">pipeline.run()</span>
+            <span style="margin-left:8px;font-family:var(--mono);font-size:11px;color:#8B7FC9">Example · January till export</span>
           </div>
           <div style="font-family:var(--mono);font-size:11.5px;line-height:1.9;color:#DDD6FE">
-            <div><span style="color:#8B7FC9">[00:01]</span> <span style="color:#C4B5FD">›</span> <span style="color:#C4B5FD">Parsing sales_jan2026.xlsx</span></div>
-            <div><span style="color:#8B7FC9">[00:02]</span> <span style="color:#6EE7B7">✓</span> <span style="color:#6EE7B7">487 rows extracted</span></div>
-            <div><span style="color:#8B7FC9">[00:04]</span> <span style="color:#C4B5FD">›</span> <span style="color:#C4B5FD">Running 14 validators…</span></div>
-            <div><span style="color:#8B7FC9">[00:06]</span> <span style="color:#6EE7B7">✓</span> <span style="color:#6EE7B7">485 passed · 2 warnings</span></div>
-            <div><span style="color:#8B7FC9">[00:09]</span> <span style="color:#C4B5FD">›</span> <span style="color:#C4B5FD">Mapping ontology entities…</span></div>
-            <div><span style="color:#8B7FC9">[00:12]</span> <span style="color:#6EE7B7">✓</span> <span style="color:#6EE7B7">8 entities · 8 relations</span></div>
-            <div><span style="color:#8B7FC9">[00:15]</span> <span style="color:#6EE7B7">✓</span> <span style="color:#6EE7B7">312 journal entries · balanced</span></div>
-            <div><span style="color:#8B7FC9">[00:18]</span> <span style="color:#6EE7B7">✓</span> <span style="color:#6EE7B7">Statements ready</span> <span style="color:#DDD6FE">▌</span></div>
+            <div>Source · till_export_2026-01.csv</div>
+            <div>FD0 · transaction date</div><div>M17 · catalogue value</div>
+            <div>M42 · realized sales amount</div><div>C88 · cost of goods sold</div><div>Z09 · shift code</div>
           </div>
         </div>
         <!-- Statement preview card -->
@@ -415,19 +416,19 @@ a{color:inherit;text-decoration:none}
           <div style="font-size:12px">
             <div class="row" style="justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line-soft)">
               <span style="color:var(--ink-3)">Revenue</span>
-              <span class="mono" style="font-weight:700">฿ 806,142</span>
+              <span class="mono" style="font-weight:700">฿ 840</span>
             </div>
             <div class="row" style="justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line-soft)">
               <span style="color:var(--ink-3)">COGS</span>
-              <span class="mono" style="color:var(--rose)">(395,009)</span>
+              <span class="mono" style="color:var(--rose)">(500)</span>
             </div>
             <div class="row" style="justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line-soft)">
               <span style="color:var(--mint);font-weight:700">Gross Profit</span>
-              <span class="mono" style="font-weight:700;color:var(--mint)">411,133</span>
+              <span class="mono" style="font-weight:700;color:var(--mint)">340</span>
             </div>
             <div class="row" style="justify-content:space-between;padding:8px 0 0;border-top:2px solid var(--ink);margin-top:4px">
               <span style="font-weight:800;font-size:13px">Net Profit</span>
-              <span class="mono" style="font-weight:800;font-size:13px;color:var(--brand)">฿ 249,464</span>
+              <span class="mono" style="font-weight:800;font-size:13px;color:var(--brand)">฿ 340</span>
             </div>
           </div>
         </div>
@@ -435,9 +436,9 @@ a{color:inherit;text-decoration:none}
         <div style="position:absolute;top:180px;right:20px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow-2);animation:floaty 6s ease-in-out infinite;animation-delay:-2s">
           <div class="row" style="gap:8px">
             <span class="dot dot-pulse" style="color:var(--mint)"></span>
-            <span style="font-size:12px;font-weight:700">Pipeline complete</span>
+            <span style="font-size:12px;font-weight:700">Approved example</span>
           </div>
-          <div class="mono" style="font-size:10.5px;color:var(--ink-3);margin-top:4px">18.4s · all green</div>
+          <div class="mono" style="font-size:10.5px;color:var(--ink-3);margin-top:4px">1 source row</div>
         </div>
       </div>
     </div>
@@ -454,7 +455,7 @@ a{color:inherit;text-decoration:none}
         <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Trial balance</span>
         <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Income statement</span>
         <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Ontology graph review</span>
-        <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Bilingual TH &middot; EN</span>
+        <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Source-row evidence</span>
       </div>
       <div class="ticker-track" aria-hidden="true">
         <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Excel &amp; CSV ingest</span>
@@ -464,7 +465,7 @@ a{color:inherit;text-decoration:none}
         <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Trial balance</span>
         <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Income statement</span>
         <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Ontology graph review</span>
-        <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Bilingual TH &middot; EN</span>
+        <span style="font-size:13px;font-weight:600;color:var(--ink-3)"><span style="color:var(--spark);margin-right:12px">✦</span>Source-row evidence</span>
       </div>
     </div>
   </section>
@@ -475,10 +476,10 @@ a{color:inherit;text-decoration:none}
       <div style="text-align:center;margin-bottom:48px">
         <span class="section-eyebrow">The Engine</span>
         <h2 style="font-size:42px;letter-spacing:-.02em;font-weight:800;margin-top:10px">
-          Four steps. About <span class="gradient-text">forty seconds.</span>
+          How the <span class="gradient-text">period review works</span>
         </h2>
         <p style="font-size:16px;color:var(--ink-3);max-width:580px;margin:14px auto 0">
-          No more chasing column headers or rebuilding journals. Spark does the busywork so your team can focus on judgement calls.
+          Follow a file from its original source rows to an issued report.
         </p>
       </div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px">
@@ -490,7 +491,7 @@ a{color:inherit;text-decoration:none}
             </span>
           </div>
           <h3 style="font-size:20px;font-weight:700;letter-spacing:-.01em;margin-top:auto">Upload</h3>
-          <p style="font-size:13.5px;color:var(--ink-3);line-height:1.5">Drag in Excel, CSV, or connect your POS. Sales, purchases, inventory, COA — all welcome.</p>
+          <p style="font-size:13.5px;color:var(--ink-3);line-height:1.5">Upload the company’s Excel or CSV exports to a reporting period.</p>
         </div>
         <div class="card card-pad" style="display:flex;flex-direction:column;gap:14px">
           <div class="row" style="justify-content:space-between">
@@ -499,8 +500,8 @@ a{color:inherit;text-decoration:none}
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1A1.7 1.7 0 009 19.4a1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1A1.7 1.7 0 009 4.6a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>
             </span>
           </div>
-          <h3 style="font-size:20px;font-weight:700;letter-spacing:-.01em;margin-top:auto">Map</h3>
-          <p style="font-size:13.5px;color:var(--ink-3);line-height:1.5">The schema mapper reads your headers, samples 5 rows, and matches them to standard fields.</p>
+          <h3 style="font-size:20px;font-weight:700;letter-spacing:-.01em;margin-top:auto">Interpret and approve</h3>
+          <p style="font-size:13.5px;color:var(--ink-3);line-height:1.5">Inspect source values and business meanings, edit the graph and approve the period ontology.</p>
         </div>
         <div class="card card-pad" style="display:flex;flex-direction:column;gap:14px">
           <div class="row" style="justify-content:space-between">
@@ -510,7 +511,7 @@ a{color:inherit;text-decoration:none}
             </span>
           </div>
           <h3 style="font-size:20px;font-weight:700;letter-spacing:-.01em;margin-top:auto">Validate</h3>
-          <p style="font-size:13.5px;color:var(--ink-3);line-height:1.5">Rule-based + LLM checks catch math errors, missing dates, and dangling references.</p>
+          <p style="font-size:13.5px;color:var(--ink-3);line-height:1.5">Inspect rule findings against approved meanings, constraints and period records.</p>
         </div>
         <div class="card card-pad" style="display:flex;flex-direction:column;gap:14px">
           <div class="row" style="justify-content:space-between">
@@ -520,7 +521,7 @@ a{color:inherit;text-decoration:none}
             </span>
           </div>
           <h3 style="font-size:20px;font-weight:700;letter-spacing:-.01em;margin-top:auto">Generate</h3>
-          <p style="font-size:13.5px;color:var(--ink-3);line-height:1.5">Out comes a tidy income statement, trial balance, and ready-to-file journal entries.</p>
+          <p style="font-size:13.5px;color:var(--ink-3);line-height:1.5">Trace statement amounts to journals, inspect movements and ask questions about the books.</p>
         </div>
       </div>
     </div>
@@ -577,88 +578,14 @@ a{color:inherit;text-decoration:none}
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
         </span>
         <h3 style="font-size:19px;font-weight:700;letter-spacing:-.01em">Ask the books a question</h3>
-        <p style="font-size:14px;color:var(--ink-3);line-height:1.55">Plain-language Q&A on your statements. &ldquo;Why did COGS jump in March?&rdquo; gets an answer with cited journal entries.</p>
+        <p style="font-size:14px;color:var(--ink-3);line-height:1.55">Ask about a posted amount, inspect a journal by number or compare two reporting periods.</p>
       </div>
       <div class="card card-pad" style="display:flex;flex-direction:column;gap:12px">
         <span style="width:42px;height:42px;border-radius:12px;background:var(--spark-soft);color:var(--spark);display:grid;place-items:center">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         </span>
         <h3 style="font-size:19px;font-weight:700;letter-spacing:-.01em">Validation you can defend</h3>
-        <p style="font-size:14px;color:var(--ink-3);line-height:1.55">Every line has a confidence score and an audit trail back to the raw row. Your auditor will smile.</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- Pricing -->
-  <section id="pricing" style="padding:96px 0 88px">
-    <div class="shell">
-      <div style="text-align:center;margin-bottom:56px">
-        <span class="section-eyebrow">Pricing</span>
-        <h2 style="font-size:42px;letter-spacing:-.02em;font-weight:800;margin-top:10px">
-          Simple, honest pricing.
-        </h2>
-        <p style="font-size:16px;color:var(--ink-3);max-width:480px;margin:14px auto 0">
-          14-day free trial on all plans. No card required. Cancel any time.
-        </p>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:20px;align-items:start">
-        <div class="price-card">
-          <div>
-            <div style="font-weight:700;font-size:15px">Micro</div>
-            <div style="font-size:13px;color:var(--ink-3);margin-top:4px">Sole traders &amp; bookkeepers</div>
-          </div>
-          <div style="font-size:36px;font-weight:800;letter-spacing:-.02em">$19<span style="font-size:14px;font-weight:500;color:var(--ink-3)">/mo</span></div>
-          <div class="col" style="gap:8px">
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>1 company</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>3 periods / mo</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>500 rows / file</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>P&amp;L + Trial balance</div>
-          </div>
-          <button class="btn btn-outline btn-full" onclick="goScreen('auth');switchAuthMode('signup')">Start free trial</button>
-        </div>
-        <div class="price-card">
-          <div>
-            <div style="font-weight:700;font-size:15px">Starter</div>
-            <div style="font-size:13px;color:var(--ink-3);margin-top:4px">Growing SMEs</div>
-          </div>
-          <div style="font-size:36px;font-weight:800;letter-spacing:-.02em">$39<span style="font-size:14px;font-weight:500;color:var(--ink-3)">/mo</span></div>
-          <div class="col" style="gap:8px">
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>3 companies</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Unlimited periods</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>5k rows / file</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Ask Spark chat</div>
-          </div>
-          <button class="btn btn-outline btn-full" onclick="goScreen('auth');switchAuthMode('signup')">Start free trial</button>
-        </div>
-        <div class="price-card highlight">
-          <span class="chip chip-spark price-badge" style="font-size:11px">Most popular</span>
-          <div style="margin-top:4px">
-            <div style="font-weight:700;font-size:15px">Business</div>
-            <div style="font-size:13px;color:var(--ink-3);margin-top:4px">Finance teams</div>
-          </div>
-          <div style="font-size:36px;font-weight:800;letter-spacing:-.02em">$79<span style="font-size:14px;font-weight:500;color:var(--ink-3)">/mo</span></div>
-          <div class="col" style="gap:8px">
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>10 companies</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>25k rows / file</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Ontology editor</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>PDF exports</div>
-          </div>
-          <button class="btn btn-spark btn-full" onclick="goScreen('auth');switchAuthMode('signup')">Start free trial</button>
-        </div>
-        <div class="price-card">
-          <div>
-            <div style="font-weight:700;font-size:15px">Growth</div>
-            <div style="font-size:13px;color:var(--ink-3);margin-top:4px">Multi-entity groups</div>
-          </div>
-          <div style="font-size:36px;font-weight:800;letter-spacing:-.02em">$149<span style="font-size:14px;font-weight:500;color:var(--ink-3)">/mo</span></div>
-          <div class="col" style="gap:8px">
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Unlimited companies</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>100k rows / file</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>API access</div>
-            <div class="row" style="gap:8px;font-size:13.5px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Priority support</div>
-          </div>
-          <button class="btn btn-outline btn-full" onclick="goScreen('auth');switchAuthMode('signup')">Start free trial</button>
-        </div>
+        <p style="font-size:14px;color:var(--ink-3);line-height:1.55">Review the data, rule and affected records behind each finding.</p>
       </div>
     </div>
   </section>
@@ -668,14 +595,14 @@ a{color:inherit;text-decoration:none}
     <div class="noise"></div>
     <div class="shell" style="position:relative;text-align:center">
       <h2 style="font-size:44px;font-weight:800;letter-spacing:-.025em;color:white;line-height:1.08">
-        Ready to close the books<br>in minutes?
+        Review your first source file
       </h2>
       <p style="font-size:17px;color:rgba(255,255,255,.72);max-width:520px;margin:16px auto 0">
-        Join SMEs across Southeast Asia automating month-end with Ledger Spark.
+        Create a workspace for your company and select the period you want to review.
       </p>
       <div class="row" style="justify-content:center;gap:14px;margin-top:32px">
         <button class="btn btn-spark btn-lg" onclick="goScreen('auth');switchAuthMode('signup')" style="font-size:16px;padding:16px 28px">
-          Start for free
+          Create workspace
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
         <button class="btn btn-ghost btn-lg" onclick="goScreen('auth');switchAuthMode('login')" style="color:rgba(255,255,255,.85);font-size:16px;padding:16px 28px">
@@ -695,9 +622,7 @@ a{color:inherit;text-decoration:none}
         Ledger Spark
       </span>
       <div style="display:flex;gap:24px;font-size:13px;color:var(--ink-3)">
-        <a href="#" style="transition:color .12s" onmouseover="this.style.color='var(--ink)'" onmouseout="this.style.color='var(--ink-3)'">Privacy</a>
-        <a href="#" style="transition:color .12s" onmouseover="this.style.color='var(--ink)'" onmouseout="this.style.color='var(--ink-3)'">Terms</a>
-        <a href="#" style="transition:color .12s" onmouseover="this.style.color='var(--ink)'" onmouseout="this.style.color='var(--ink-3)'">Docs</a>
+        <a href="/docs">API documentation</a>
       </div>
       <span style="font-size:12px;color:var(--ink-4)">&copy; 2026 Ledger Spark. All rights reserved.</span>
     </div>
@@ -720,7 +645,7 @@ a{color:inherit;text-decoration:none}
     </div>
     <div style="position:relative;margin-top:auto;max-width:460px">
       <span class="chip" style="background:rgba(255,122,89,.18);color:#FFB199">
-        <span class="dot dot-pulse" style="color:var(--spark)"></span>&nbsp;Live &middot; Closes books automatically
+        <span class="dot dot-pulse" style="color:var(--spark)"></span>&nbsp;Company workspace
       </span>
       <h2 style="font-size:38px;font-weight:800;letter-spacing:-.025em;line-height:1.08;margin-top:18px;color:white">
         Welcome back.<br>Let&apos;s close the books.
@@ -728,21 +653,6 @@ a{color:inherit;text-decoration:none}
       <p style="font-size:15px;color:rgba(255,255,255,.72);margin-top:14px;line-height:1.55">
         Pick up where you left off &mdash; your workspace is ready for the engine.
       </p>
-      <div style="margin-top:30px;padding:16px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:14px;backdrop-filter:blur(6px)">
-        <div class="row" style="gap:10px;margin-bottom:8px">
-          <span style="width:30px;height:30px;border-radius:50%;background:var(--spark);color:white;display:grid;place-items:center;font-weight:700;font-size:12px">N</span>
-          <div>
-            <div style="font-size:13px;font-weight:700;color:white">Nin &middot; Owner, Sunday Roast Caf&eacute;</div>
-            <div style="font-size:11px;color:rgba(255,255,255,.55)">Bangkok &middot; using Spark since June</div>
-          </div>
-        </div>
-        <p style="font-size:13.5px;color:rgba(255,255,255,.85);line-height:1.55;font-style:italic">
-          &ldquo;First time month-end didn&rsquo;t eat my Sunday. The mapping is almost spooky.&rdquo;
-        </p>
-      </div>
-    </div>
-    <div style="position:relative;margin-top:32px;display:flex;gap:14px;font-size:11px;color:rgba(255,255,255,.5)">
-      <span>SOC-2 &middot; in progress</span><span>&middot;</span><span>PDPA</span><span>&middot;</span><span>v2.3</span>
     </div>
   </aside>
 
@@ -786,9 +696,6 @@ a{color:inherit;text-decoration:none}
         </button>
       </div>
 
-      <p style="margin-top:22px;font-size:12.5px;color:var(--ink-3);text-align:center">
-        By continuing you agree to our <a href="#" style="color:var(--ink-2);text-decoration:underline">terms</a> and <a href="#" style="color:var(--ink-2);text-decoration:underline">privacy policy</a>.
-      </p>
     </div>
   </section>
 </div>
@@ -812,6 +719,8 @@ a{color:inherit;text-decoration:none}
         </select>
       </div>
       <div class="row" style="gap:6px;margin-top:2px;flex-wrap:wrap">
+        <label class="sb-ctx-row" for="periodSel">Period <select id="periodSel" onchange="selectPeriod(Number(this.value))"></select></label>
+        <button type="button" class="btn btn-outline btn-sm" onclick="openPeriodDialog()">New period</button>
         <span class="chip chip-brand" id="periodBadge" style="font-size:10.5px;padding:3px 9px;display:none">
           <span class="dot" style="color:var(--brand)"></span>&nbsp;<span id="periodLabel">&#8212;</span>
         </span>
@@ -846,7 +755,7 @@ a{color:inherit;text-decoration:none}
     <div class="spacer"></div>
     <div class="sb-upsell">
       <div style="font-size:12px;font-weight:700">Need a hand?</div>
-      <p style="font-size:11.5px;color:var(--ink-3);line-height:1.45">Upload a file and Spark walks you through everything automatically.</p>
+      <p style="font-size:11.5px;color:var(--ink-3);line-height:1.45">Review source meanings and approve the period ontology before issuing statements.</p>
     </div>
     <div class="sb-user">
       <span class="sb-avatar" id="userAvatar">U</span>
@@ -861,7 +770,7 @@ a{color:inherit;text-decoration:none}
   <main class="main-area">
     <!-- Setup view -->
     <div id="setupView" style="display:none">
-      <span class="section-eyebrow">Step 1 of 3</span>
+      <span class="section-eyebrow">Workspace</span>
       <h1 style="font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:6px">Set up your workspace</h1>
       <p style="color:var(--ink-3);font-size:14px;margin-top:4px">Tell Spark about the business you&rsquo;re closing books for.</p>
       <form class="card card-pad" style="max-width:560px;margin-top:24px;padding:28px;display:flex;flex-direction:column;gap:16px" onsubmit="createCompany(event)">
@@ -918,7 +827,7 @@ a{color:inherit;text-decoration:none}
         <div>
           <span class="section-eyebrow">Files &amp; Uploads</span>
           <h1 style="font-size:30px;font-weight:800;letter-spacing:-.02em;margin-top:6px">Bring in your source data</h1>
-          <p style="color:var(--ink-3);font-size:14px;margin-top:4px">Drop Excel or CSV exports. Spark auto-detects sales, purchases, inventory &amp; chart of accounts.</p>
+          <p style="color:var(--ink-3);font-size:14px;margin-top:4px">Drop Excel or CSV exports. Review what the rows and columns mean before processing the period.</p>
         </div>
         <button class="btn btn-spark btn-lg" id="toReportsBtn" onclick="gotoTab('reports')" style="display:none">
           View Reports <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
@@ -945,9 +854,9 @@ a{color:inherit;text-decoration:none}
           <span style="font-size:14px;font-weight:700;color:var(--brand)" id="procTitle">Processing&hellip;</span>
         </div>
         <div class="pipeline">
-          <div class="stage idle" id="stg0"><div class="row" style="justify-content:space-between"><span class="stage-num">01</span></div><h4>Extract</h4><p>Parsing rows &rarr; records</p><div class="stage-meter"><div class="stage-meter-bar" id="stg0bar"></div></div></div>
-          <div class="stage idle" id="stg1"><div class="row" style="justify-content:space-between"><span class="stage-num">02</span></div><h4>Validate</h4><p>Rule + LLM checks</p><div class="stage-meter"><div class="stage-meter-bar" id="stg1bar"></div></div></div>
-          <div class="stage idle" id="stg2"><div class="row" style="justify-content:space-between"><span class="stage-num">03</span></div><h4>Map ontology</h4><p>Schema + entities</p><div class="stage-meter"><div class="stage-meter-bar" id="stg2bar"></div></div></div>
+          <div class="stage idle" id="stg0"><div class="row" style="justify-content:space-between"><span class="stage-num">01</span></div><h4>Extract</h4><p>Approved fields to records</p><div class="stage-meter"><div class="stage-meter-bar" id="stg0bar"></div></div></div>
+          <div class="stage idle" id="stg1"><div class="row" style="justify-content:space-between"><span class="stage-num">02</span></div><h4>Validate</h4><p>Record checks</p><div class="stage-meter"><div class="stage-meter-bar" id="stg1bar"></div></div></div>
+          <div class="stage idle" id="stg2"><div class="row" style="justify-content:space-between"><span class="stage-num">03</span></div><h4>Map accounts</h4><p>Approved records to accounts</p><div class="stage-meter"><div class="stage-meter-bar" id="stg2bar"></div></div></div>
           <div class="stage idle" id="stg3"><div class="row" style="justify-content:space-between"><span class="stage-num">04</span></div><h4>Generate</h4><p>Journals &rarr; statements</p><div class="stage-meter"><div class="stage-meter-bar" id="stg3bar"></div></div></div>
         </div>
         <div class="console" id="procConsole" style="margin-top:12px"></div>
@@ -982,6 +891,7 @@ a{color:inherit;text-decoration:none}
       <span class="section-eyebrow">Reports</span>
       <h1 style="font-size:28px;font-weight:800;letter-spacing:-.02em;margin-top:6px">Financial Reports</h1>
       <p id="reportsSub" style="color:var(--ink-3);font-size:14px;margin-top:4px">Run the engine first to populate reports.</p>
+      <p id="reportReview" role="status" style="margin:10px 0;color:var(--ink-2)"></p>
       <div class="report-tabs" role="group" aria-label="Choose report">
         <button type="button" class="report-tab active" data-report="is" aria-pressed="true" onclick="switchReportTab('is')">Income Statement</button>
         <button type="button" class="report-tab" data-report="bs" aria-pressed="false" onclick="switchReportTab('bs')">Balance Sheet</button>
@@ -998,7 +908,7 @@ a{color:inherit;text-decoration:none}
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
           </div>
           <h3 style="font-size:18px;font-weight:700">No statements yet</h3>
-          <p style="font-size:14px;color:var(--ink-3);margin-top:6px">Upload a file and Spark will generate statements automatically.</p>
+          <p style="font-size:14px;color:var(--ink-3);margin-top:6px">Upload source data, review file meanings and approve the period ontology.</p>
           <button class="btn btn-spark btn-sm" style="margin-top:16px" onclick="gotoTab('upload')">Upload files &rarr;</button>
         </div>
       </div>
@@ -1025,14 +935,15 @@ a{color:inherit;text-decoration:none}
             <div style="width:56px;height:56px;border-radius:14px;background:var(--spark-soft);color:var(--spark);display:grid;place-items:center;margin:0 auto 14px">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
             </div>
-            <h3 style="font-size:16px;font-weight:700;color:var(--ink)">Ask me anything</h3>
-            <p style="font-size:13px;margin-top:6px">I know your workspace and can explain what the engine did.</p>
+            <h3 style="font-size:16px;font-weight:700;color:var(--ink)">Ask about this period</h3>
+            <p style="font-size:13px;margin-top:6px">Trace a statement amount, inspect a journal entry or check a finding.</p>
           </div>
         </div>
         <div style="padding:14px 16px;border-top:1px solid var(--line)">
           <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
-            <button class="btn btn-outline btn-sm" style="font-size:12px" onclick="sendSuggestion('What were the top revenue items?')">Top revenue items</button>
-            <button class="btn btn-outline btn-sm" style="font-size:12px" onclick="sendSuggestion('Explain COGS breakdown')">COGS breakdown</button>
+            <label>Compare with <select id="chatCompare" aria-label="Comparison period"><option value="">This period only</option></select></label>
+            <button class="btn btn-outline btn-sm" style="font-size:12px" onclick="sendSuggestion('Show revenue and its source rows')">Revenue and sources</button>
+            <button class="btn btn-outline btn-sm" style="font-size:12px" onclick="sendSuggestion('What do my source columns mean?')">Source column meanings</button>
             <button class="btn btn-outline btn-sm" style="font-size:12px" onclick="sendSuggestion('Any flagged exceptions?')">Flagged exceptions</button>
           </div>
           <form class="row" style="gap:10px" onsubmit="sendChat(event)">
@@ -1062,9 +973,8 @@ a{color:inherit;text-decoration:none}
     <div class="sb-context">
       <div class="sb-ctx-row">
         <span>Company</span>
-        <select id="graphCompanySel">
-          <option id="graphCoName">&#8212;</option>
-        </select>
+        <strong id="graphCoName">&#8212;</strong>
+      </div><div class="sb-ctx-row"><span>Period</span><strong id="graphPeriodLabel">&#8212;</strong>
       </div>
     </div>
     <div class="sb-section">
@@ -1118,16 +1028,16 @@ a{color:inherit;text-decoration:none}
       <!-- Left rail: entity types -->
       <aside class="graph-rail">
         <h4>Entity types</h4>
-        <div id="graphEntityTypes"></div>
+        <div id="graphEntityTypes"></div><label for="graphNodeSelect">Inspect an entity</label><select id="graphNodeSelect" onchange="selectNode(this.value)"></select><div id="graphRejected"></div>
         <h4>Legend</h4>
         <div style="font-size:12px;color:var(--ink-3);line-height:1.8">
           <div><span class="mono" style="color:var(--ink)">PK</span> · primary key</div>
           <div><span class="mono" style="color:var(--ink)">FK</span> · foreign key</div>
           <div style="display:flex;align-items:center;gap:8px">
-            <svg width="34" height="10"><path d="M0,5 L34,5" stroke="var(--ink-3)" stroke-width="1.8"/></svg> confirmed
+            <svg width="34" height="10"><path d="M0,5 L34,5" stroke="var(--ink-3)" stroke-width="1.8"/></svg> designed
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <svg width="34" height="10"><path d="M0,5 L34,5" stroke="var(--ink-3)" stroke-width="1.8" stroke-dasharray="4 3"/></svg> inferred
+            <svg width="34" height="10"><path d="M0,5 L34,5" stroke="var(--ink-3)" stroke-width="1.8" stroke-dasharray="4 3"/></svg> added by user
           </div>
         </div>
 
@@ -1176,11 +1086,18 @@ a{color:inherit;text-decoration:none}
     </div>
 
     <div class="row" style="justify-content:flex-end;margin-top:16px">
-      <button class="btn btn-outline btn-sm" id="meaningConfirm" onclick="confirmOntology()" disabled>Finish review</button>
+      <p id="graphReviewStatus" role="status" style="flex:1;color:var(--ink-2)"></p>
+      <button class="btn btn-spark" id="meaningConfirm" onclick="confirmOntology()" disabled>Approve ontology and process period</button>
     </div>
   </main>
 </div>
 
+<dialog id="periodDialog" class="workspace-dialog"><form onsubmit="createPeriod(event)">
+  <h3>New reporting period</h3><label>Period name<input name="label" required maxlength="100" placeholder="January 2026"></label>
+  <label>Start date<input type="date" name="start_date" required></label><label>End date<input type="date" name="end_date" required></label>
+  <p role="status"></p><div class="row"><button type="button" class="btn btn-outline" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary">Create period</button></div>
+</form></dialog>
+<dialog id="evidenceDialog" class="workspace-dialog"><button type="button" class="btn btn-outline btn-sm" style="float:right" onclick="this.closest('dialog').close()">Close</button><h3 id="evidenceTitle"></h3><div id="evidenceBody" aria-live="polite"></div></dialog>
 <script>
 /* ════════ STATE ════════ */
 const S = {
@@ -1189,7 +1106,7 @@ const S = {
   companyId: null, periodId: null,
   companies: [], summary: null,
   chatSessionId: null, authMode: 'login',
-  ontologyConfirmed: false, reportTab: 'is', meaningWarnings: new Map(),
+  periods: [], review: null, reportTab: 'is', meaningWarnings: new Map(),
 };
 
 /* ════════ SCREEN ROUTING ════════ */
@@ -1220,12 +1137,13 @@ function syncGraphSidebar() {
   document.getElementById('graphAvatar').textContent = (S.userName[0]||'U').toUpperCase();
   document.getElementById('graphUserName').textContent = S.userName;
   const co = S.companies.find(c => c.id == S.companyId);
-  if (co) document.getElementById('graphCoName').textContent = co.name;
+  document.getElementById('graphCoName').textContent=co?.name || '—';
+  document.getElementById('graphPeriodLabel').textContent=S.periods.find(p=>p.id===S.periodId)?.label || '—';
 }
 
 /* ════════ API HELPER ════════ */
 async function api(method, path, body, isForm) {
-  const headers = {};
+  const token=S.token, headers = {};
   if (S.token) headers['Authorization'] = 'Bearer ' + S.token;
   if (body && !isForm) headers['Content-Type'] = 'application/json';
   const opts = { method, headers };
@@ -1233,9 +1151,9 @@ async function api(method, path, body, isForm) {
   let r;
   try { r = await fetch('/api' + path, opts); }
   catch(e) { return { error: 'Network error: ' + e.message }; }
-  if (r.status === 401) {
+  if (r.status === 401 && token === S.token) {
     localStorage.removeItem('ls_token'); localStorage.removeItem('ls_name');
-    S.token = ''; goScreen('auth');
+    S.token = ''; clearPeriodView(); goScreen('auth');
     return { error: 'Session expired. Please sign in again.', status: 401 };
   }
   const data = await r.json().catch(() => ({}));
@@ -1243,7 +1161,7 @@ async function api(method, path, body, isForm) {
     const detail = data.detail;
     const msg = Array.isArray(detail)
       ? detail.map(e => (typeof e === 'object' ? (e.msg || JSON.stringify(e)) : String(e))).join(', ')
-      : String(detail || r.statusText || 'Unknown error');
+      : (typeof detail === 'object' && detail ? (detail.message || detail.warning || JSON.stringify(detail)) : String(detail || r.statusText || 'Unknown error'));
     return { error: msg, status: r.status };
   }
   return data;
@@ -1258,7 +1176,7 @@ function switchAuthMode(mode) {
   document.getElementById('authTitle').textContent = mode === 'login' ? 'Sign in to Spark' : 'Create your account';
   document.getElementById('authSub').textContent = mode === 'login'
     ? 'Welcome back. Your workspace is ready.'
-    : 'Free to start. No card required. Cancel any time.';
+    : 'Create a workspace for your financial records.';
   document.getElementById('authBtnText').textContent = mode === 'login' ? 'Sign in' : 'Create account';
   clearAlert('authAlert');
 }
@@ -1319,7 +1237,7 @@ function setAuthBusy(busy) {
 function logout() {
   localStorage.removeItem('ls_token'); localStorage.removeItem('ls_name');
   S.token = ''; S.companyId = null; S.periodId = null; S.summary = null;
-  S.ontologyConfirmed = false;
+  clearPeriodView();
   switchReportTab('is');
   goScreen('landing');
 }
@@ -1337,7 +1255,7 @@ async function loadCompanies() {
   if (data.error) { if (data.status !== 401) showSetupView(); return; }
   S.companies = data;
   const sel = document.getElementById('companySel');
-  sel.innerHTML = '<option value="">— select company —</option>';
+  sel.innerHTML = '<option value="">+ Create a company</option>';
   data.forEach(c => {
     const o = document.createElement('option');
     o.value = c.id; o.textContent = c.name; sel.appendChild(o);
@@ -1346,43 +1264,105 @@ async function loadCompanies() {
   else { sel.value = data[0].id; await selectCompany(data[0].id); }
 }
 
-async function selectCompany(id) {
-  if (!id) return;
-  const companyId = parseInt(id), token = S.token;
-  S.companyId = companyId;
-  S.pendingFileIds = [];
-  S.meaningWarnings.clear();
-  document.getElementById('ontologyBannerMessage').textContent = 'Inspect how source columns become business records.';
-  if (_es) { _es.close(); _es = null; }
-  document.getElementById('ontologyBanner').style.display = 'none';
-  document.getElementById('procBar').style.display = 'none';
-  S.periodId = null;
-  S.summary = null;
-  switchReportTab('is');
-  document.getElementById('reportsSub').textContent = '';
-  const period = await api('POST', '/companies/' + id + '/ensure-period');
-  if (period.error || S.companyId !== companyId || S.token !== token) return;
-  S.periodId = period.id;
-  document.getElementById('periodLabel').textContent = period.label;
-  document.getElementById('periodBadge').style.display = 'inline-flex';
-  document.getElementById('liveChip').style.display = 'inline-flex';
-  showTabView('overview');
-  await loadSummary();
+let workspaceVersion = 0;
+function activeWorkspace() {
+  const version = workspaceVersion, token = S.token;
+  return () => version === workspaceVersion && token === S.token;
 }
-
-async function loadSummary() {
+const initialChat = document.getElementById('chatMessages').innerHTML;
+function clearPeriodView() {
+  ++workspaceVersion; ++graphRequest; ++meaningRequest;
+  S.periodId = null; S.summary = null; S.review = null; S.pendingFileIds = [];
+  S.meaningWarnings.clear(); S.chatSessionId = null; S.issuing = false; S.displayedSignature=null;
+  document.getElementById('chatMessages').innerHTML = initialChat;
+  document.getElementById('chatInput').value = ''; document.getElementById('chatBtn').disabled = false;
+  document.getElementById('meaningConfirm').disabled = true;
+  for (const id of ['ontologyBanner','procBar','toReportsBtn','periodBadge','liveChip']) document.getElementById(id).style.display='none';
+  for (const id of ['tabIs','tabTb','tabBs','tabOntology','tabExceptions','tabValidation','reportsSub','reportReview','nextStepsList','overviewTitle','overviewSub']) document.getElementById(id).replaceChildren();
+  for (const id of ['kpiRevenue','kpiGP','kpiNP','kpiFiles','kpiRevSub','kpiGPSub','kpiNPSub']) document.getElementById(id).textContent='—';
+  renderFileList([]); closeProgress();
+  for (const id of ['evidenceDialog','periodDialog']) document.getElementById(id).close();
+  switchReportTab('is');
+}
+function setPeriodOptions() {
+  const sel = document.getElementById('periodSel');
+  const compare = document.getElementById('chatCompare'), previous = compare.value;
+  sel.replaceChildren(); compare.replaceChildren(new Option('This period only',''));
+  for (const period of S.periods) {
+    const label = period.label || 'Period #' + period.id;
+    sel.add(new Option(label, period.id));
+    if (period.id !== S.periodId) compare.add(new Option(label, period.id));
+  }
+  sel.value = S.periodId ?? '';
+  if ([...compare.options].some(o => o.value === previous)) compare.value = previous;
+}
+async function selectCompany(id) {
+  clearPeriodView(); S.companyId = Number(id) || null; S.periods = []; setPeriodOptions();
+  if (!S.companyId) { showSetupView(); return; }
+  const current = activeWorkspace();
+  const period = await api('POST', '/companies/' + S.companyId + '/ensure-period');
+  if (!current() || period.error) return;
+  const periods = await api('GET','/companies/' + S.companyId + '/periods');
+  if (!current()) return;
+  S.periods = Array.isArray(periods) ? periods : [period];
+  await selectPeriod(period.id);
+}
+async function selectPeriod(id) {
+  const period = S.periods.find(p => p.id === id);
+  if (!period) return;
+  clearPeriodView(); S.periodId = id; setPeriodOptions();
+  document.getElementById('chatCompare').value='';
+  document.getElementById('periodLabel').textContent = period.label;
+  showTabView('overview'); await loadSummary();
+}
+function openPeriodDialog() {
   if (!S.companyId) return;
-  const companyId = S.companyId, token = S.token;
-  const data = await api('GET', '/companies/' + companyId + '/summary');
-  if (data.error || S.companyId !== companyId || S.token !== token) return;
-  S.summary = data;
-  if (data.period && data.period.label) { document.getElementById('periodLabel').textContent = data.period.label; S.periodId = data.period.id; }
-  renderOverview(data);
-  renderFileList(data.files || []);
-  if (data.files?.length) document.getElementById('ontologyBanner').style.display = 'block';
+  const dialog = document.getElementById('periodDialog');
+  dialog.querySelector('form').reset(); dialog.querySelector('[role=status]').textContent=''; dialog.showModal();
+}
+async function createPeriod(event) {
+  event.preventDefault(); const form=event.currentTarget, current=activeWorkspace(), button=form.querySelector('button:last-child');
+  const values=Object.fromEntries(new FormData(form));
+  const note=form.querySelector('[role=status]'); note.textContent=''; button.disabled=true;
+  const result=await api('POST','/companies/'+S.companyId+'/periods',values);
+  button.disabled=false;
+  if (!current()) return;
+  if (result.error) { note.textContent=result.error; return; }
+  S.periods.unshift(result); await selectPeriod(result.id);
+}
+function reviewMessage(status, issued) {
+  if (status==='approved') return 'Ontology approved for this period.';
+  if (status==='empty') return 'Upload source data to begin.';
+  const step = status==='needs_interpretation' ? 'File meanings need review.' :
+    status==='needs_ontology_approval' ? 'The period ontology is ready for approval.' : 'Review status unavailable.';
+  return step + (issued ? ' Reports show the last issued figures.' : ' No statements have been issued yet.');
+}
+function updateReview(review) {
+  S.review=review || null; S.pendingFileIds=review?.pending_file_ids || [];
+  const message=[reviewMessage(review?.status, !!S.summary?.income_statement),...(review?.conflicts || [])].join(' ');
+  const unsaved=document.querySelector('#meaningForm[data-dirty], #graphInspector[data-dirty]');
+  document.getElementById('graphReviewStatus').textContent=unsaved ? 'Save or discard your edits before approving.' : message;
+  document.getElementById('ontologyBannerMessage').textContent=(S.pendingFileIds.length===1 && S.meaningWarnings.get(S.pendingFileIds[0])) || message;
+  document.getElementById('reportReview').textContent=message;
+  document.getElementById('meaningConfirm').disabled=!!unsaved || S.issuing || review?.status!=='needs_ontology_approval' || !review.signature || S.displayedSignature!==review.signature;
+  if (S.summary) { renderOverview(S.summary); renderFileList(S.summary.files||[]); }
+}
+let summaryRequest=0;
+async function loadSummary() {
+  if (!S.companyId || !S.periodId) return;
+  const current=activeWorkspace(), request=++summaryRequest;
+  const [data,design]=await Promise.all([api('GET','/companies/'+S.companyId+'/summary?period_id='+S.periodId),api('GET','/design/'+S.periodId)]);
+  if (!current() || request!==summaryRequest) return;
+  if (data.error) { document.getElementById('overviewSub').textContent=data.error; return; }
+  S.summary=data;
+  const period=S.periods.find(p=>p.id===S.periodId);
+  if (period && data.period?.label) { period.label=data.period.label; setPeriodOptions(); }
+  updateReview(design.review); renderOntologyReport(design);
+  if (data.files?.length) document.getElementById('ontologyBanner').style.display='block';
+  document.getElementById('toReportsBtn').style.display=data.income_statement?'flex':'none';
   if (data.income_statement) await renderReports(data);
-  document.getElementById('reportsSub').textContent = [data.period?.label, data.company.currency].filter(Boolean).join(' · ');
-  if (document.getElementById('tabReports').style.display === 'block') switchReportTab(S.reportTab);
+  document.getElementById('reportsSub').textContent=[data.period?.label,data.company.currency].filter(Boolean).join(' · ');
+  if (document.getElementById('tabReports').style.display==='block') switchReportTab(S.reportTab);
 }
 
 /* ════════ VIEWS ════════ */
@@ -1444,23 +1424,23 @@ function renderOverview(data) {
   document.getElementById('overviewSub').textContent = (data.period.label || '') + ' · ' + cur;
   if (inc) {
     document.getElementById('kpiRevenue').textContent = cur + ' ' + fmt(inc.revenue);
-    document.getElementById('kpiRevSub').textContent = '↗ Total revenue'; document.getElementById('kpiRevSub').className = 'kpi-sub up';
+    document.getElementById('kpiRevSub').textContent = 'Issued revenue'; document.getElementById('kpiRevSub').className = 'kpi-sub up';
     document.getElementById('kpiGP').textContent = cur + ' ' + fmt(inc.gross_profit);
-    const gpPct = inc.revenue > 0 ? ((inc.gross_profit/inc.revenue)*100).toFixed(1) : '0';
-    document.getElementById('kpiGPSub').textContent = gpPct + '% margin'; document.getElementById('kpiGPSub').className = 'kpi-sub ' + (inc.gross_profit>=0?'up':'down');
+    const gpPct = inc.revenue ? ((inc.gross_profit/inc.revenue)*100).toFixed(1) + '% margin' : 'Margin unavailable';
+    document.getElementById('kpiGPSub').textContent = gpPct; document.getElementById('kpiGPSub').className = 'kpi-sub ' + (inc.gross_profit>=0?'up':'down');
     document.getElementById('kpiNP').textContent = cur + ' ' + fmt(inc.net_profit);
-    document.getElementById('kpiNPSub').textContent = inc.net_profit>=0?'↗ Profitable':'↘ Loss'; document.getElementById('kpiNPSub').className = 'kpi-sub ' + (inc.net_profit>=0?'up':'down');
+    document.getElementById('kpiNPSub').textContent = inc.net_profit>0?'Profit':inc.net_profit<0?'Loss':'Break-even'; document.getElementById('kpiNPSub').className = 'kpi-sub ' + (inc.net_profit>=0?'up':'down');
   } else {
     ['kpiRevenue','kpiGP','kpiNP'].forEach(id => document.getElementById(id).textContent = '—');
-    ['kpiRevSub','kpiGPSub','kpiNPSub'].forEach(id => { document.getElementById(id).textContent = 'upload to generate'; document.getElementById(id).className = 'kpi-sub'; });
+    ['kpiRevSub','kpiGPSub','kpiNPSub'].forEach(id => { document.getElementById(id).textContent = 'Awaiting issued figures'; document.getElementById(id).className = 'kpi-sub'; });
   }
   document.getElementById('kpiFiles').textContent = files.length;
   const chk = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
   const steps = [
     { done: true, label: 'Create a workspace', fn: '' },
     { done: files.length>0, label: 'Upload source files', fn: "gotoTab('upload')" },
-    { done: !!inc, label: 'Review ontology graph', fn: "goScreen('graph')" },
-    { done: !!inc, label: 'Open financial reports', fn: "gotoTab('reports')" },
+    { done: S.review?.status==='approved', label: 'Review file meanings and approve the ontology', fn: "goScreen('graph')" },
+    { done: !!inc, label: 'Issue financial reports', fn: "gotoTab('reports')" },
   ];
   document.getElementById('nextStepsList').innerHTML = steps.map(s => `
     <div class="row" onclick="${s.fn}" style="padding:12px 14px;border-radius:10px;background:${s.done?'var(--mint-soft)':'var(--surface)'};border:1px solid ${s.done?'#A7F3D0':'var(--line)'};cursor:${s.fn?'pointer':'default'}">
@@ -1482,10 +1462,10 @@ function renderFileList(files) {
   list.innerHTML = `<div class="col" style="gap:8px">${files.map(f => {
     const color = FILE_COLORS[f.file_type] || 'var(--ink-3)';
     return `<div class="file-item">
-      <span class="file-dot" style="background:${color}">${(f.file_type||'?')[0].toUpperCase()}</span>
+      <span class="file-dot" style="background:${color}">${escHtml((f.file_type||'?')[0].toUpperCase())}</span>
       <div style="flex:1;min-width:0">
         <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(f.filename)}</div>
-        <div class="mono" style="font-size:11px;color:var(--ink-3)">${(f.row_count||0).toLocaleString()} rows &middot; <b style="color:${color}">${f.file_type}</b></div>
+        <div class="mono" style="font-size:11px;color:var(--ink-3)">${(f.row_count||0).toLocaleString()} rows &middot; <b style="color:${color}">${escHtml(f.file_type)}</b></div>
       </div>
       <span class="chip chip-mint" style="font-size:10.5px;padding:2px 8px">${S.pendingFileIds?.includes(f.id) ? 'Needs review' : 'Uploaded'}</span>
     </div>`;
@@ -1500,7 +1480,8 @@ const dz = {
   onFileChange(e) { this.handleFiles(e.target.files); e.target.value=''; },
   async handleFiles(fileList) {
     if (!S.companyId) { alert('Please select or create a company first.'); return; }
-    for (const f of Array.from(fileList)) { await uploadFile(f); }
+    const current=activeWorkspace();
+    for (const f of Array.from(fileList)) { if (!current()) break; await uploadFile(f); }
   },
 };
 
@@ -1513,12 +1494,12 @@ async function uploadFile(file) {
   document.getElementById('procSpinner').style.cssText = 'width:20px;height:20px;border:2.5px solid var(--brand-soft);border-top-color:var(--brand);border-radius:50%;animation:spin .8s linear infinite;flex-shrink:0';
   document.getElementById('toReportsBtn').style.display = 'none';
   animatePipeline();
-  const companyId = S.companyId, token = S.token;
-  const fd = new FormData(); fd.append('company_id', companyId); fd.append('file', file);
+  const current=activeWorkspace(), companyId=S.companyId;
+  const fd = new FormData(); fd.append('company_id', companyId); fd.append('period_id', S.periodId); fd.append('file', file);
   logConsole('info', '› upload.start() · ' + file.name);
   logConsole('info', '  size: ' + (file.size/1024).toFixed(1) + ' KB');
   const res = await api('POST', '/upload/auto', fd, true);
-  if (S.companyId !== companyId || S.token !== token) return;
+  if (!current()) return;
   if (res.error) {
     logConsole('err', '✗ Upload failed: ' + res.error);
     stopPipelineAnim(false);
@@ -1526,13 +1507,13 @@ async function uploadFile(file) {
     document.getElementById('procSpinner').style.animation = 'none';
     return;
   }
-  if (res.period_label) { document.getElementById('periodLabel').textContent = res.period_label; if (res.period_id) S.periodId = res.period_id; }
-  const pending = res.status === 'needs_interpretation';
+  if (res.period_id !== S.periodId) { logConsole('err','Unexpected reporting period. Reload the workspace.'); return; }
+  const needsMeaning = res.status === 'needs_interpretation', pending = needsMeaning || res.status === 'needs_ontology_approval';
   S.pendingFileIds = res.pending_file_ids || [];
   if (!pending) S.meaningWarnings.clear();
   if (pending && res.warning && S.pendingFileIds.length === 1)
     S.meaningWarnings.set(S.pendingFileIds[0], res.warning);
-  logConsole('ok', (res.row_count || 0) + ' source rows saved.');
+  for (const item of (res.files || [res])) logConsole('ok',(item.filename || file.name) + ' · ' + (item.row_count || 0) + ' source rows saved.');
   logConsole(pending ? 'info' : 'ok', pending ? 'Posting paused for file review.' : 'Processing complete.');
   stopPipelineAnim(!pending);
   if (pending) {
@@ -1541,15 +1522,13 @@ async function uploadFile(file) {
       document.getElementById('stg'+i+'bar').style.width = '0%';
     }
   }
-  document.getElementById('procTitle').textContent = pending ? 'Waiting for file meanings' : 'Processing complete';
+  document.getElementById('procTitle').textContent = needsMeaning ? 'Waiting for file meanings' : pending ? 'Waiting for ontology approval' : 'Processing complete';
   document.getElementById('procSpinner').style.cssText = 'width:12px;height:12px;border-radius:50%;background:' + (pending ? 'var(--amber)' : 'var(--mint)');
   document.getElementById('ontologyBannerMessage').textContent = pending
     ? (res.warning || 'Check the proposed interpretation to continue processing this period.')
     : 'Inspect which source columns the engine used for each record.';
   document.getElementById('ontologyBanner').style.display = 'block';
   await loadSummary();
-  if (S.companyId === companyId && S.token === token)
-    document.getElementById('toReportsBtn').style.display = !pending && res.income_statement ? 'flex' : 'none';
 }
 
 /* Real-time pipeline progress driven by SSE from /api/pipeline/{id}/progress.
@@ -1558,23 +1537,31 @@ async function uploadFile(file) {
  *   stg2 = map (55–80%),    stg3 = generate (80–100%). */
 const STAGE_TO_IDX = { extract:0, validate:1, map:2, generate:3 };
 const STAGE_BRACKETS = [[5,35],[35,55],[55,80],[80,100]];
-let _es = null, _lastLogMsg = '';
-
-function animatePipeline() {
-  for(let i=0;i<4;i++){document.getElementById('stg'+i).className='stage idle';document.getElementById('stg'+i+'bar').style.width='0%';}
-  if (_es) { _es.close(); _es = null; }
-  if (!S.periodId || !window.EventSource) return;
-  const stream = new EventSource('/api/pipeline/' + S.periodId + '/progress');
-  _es = stream;
-  stream.addEventListener('progress', ev => {
-    if (stream !== _es) return;
-    const data = JSON.parse(ev.data);
-    applyProgress(data);
-    if (['completed','error','needs_interpretation'].includes(data.status)) {
-      stream.close(); _es = null;
+let progressController=null, _lastLogMsg='';
+function closeProgress() { if (progressController) progressController.abort(); progressController=null; }
+async function animatePipeline() {
+  closeProgress(); _lastLogMsg='';
+  for (let i=0;i<4;i++){document.getElementById('stg'+i).className='stage idle';document.getElementById('stg'+i+'bar').style.width='0%';}
+  if (!S.periodId) return;
+  const controller=new AbortController(); progressController=controller;
+  try {
+    const response=await fetch('/api/pipeline/'+S.periodId+'/progress',{headers:{Authorization:'Bearer '+S.token},signal:controller.signal});
+    if (!response.ok || !response.body) return;
+    const reader=response.body.getReader(), decoder=new TextDecoder();
+    let buffer='';
+    while (!controller.signal.aborted) {
+      const {value,done}=await reader.read();
+      if (done || controller.signal.aborted) break;
+      buffer+=decoder.decode(value,{stream:true});
+      let split;
+      while ((split=buffer.indexOf('\n\n'))>=0) {
+        const line=buffer.slice(0,split).split('\n').find(part=>part.startsWith('data:'));
+        buffer=buffer.slice(split+2);
+        if (line) applyProgress(JSON.parse(line.slice(5)));
+      }
     }
-  });
-  stream.onerror = () => { stream.close(); if (_es === stream) _es = null; };
+  } catch (err) { /* The upload or approval response carries the authoritative outcome. */ }
+  finally { if (progressController===controller) progressController=null; }
 }
 
 function applyProgress(p) {
@@ -1602,7 +1589,7 @@ function applyProgress(p) {
 }
 
 function stopPipelineAnim(success) {
-  if (_es) { try{_es.close()}catch(e){} _es = null; }
+  closeProgress();
   for(let i=0;i<4;i++){document.getElementById('stg'+i+'bar').style.width='100%';document.getElementById('stg'+i).className='stage '+(success?'done':'error');}
 }
 let _consoleLogs=[];
@@ -1615,20 +1602,116 @@ function logConsole(kind, msg) {
 }
 
 /* ════════ REPORTS ════════ */
-function pdfBtn(type,label){
-  return `<a href="/api/statements/export-pdf/${S.periodId}?type=${type}" target="_blank" download
-    style="display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:9px;font-size:12.5px;font-weight:600;background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2);cursor:pointer;text-decoration:none"
-    title="Download PDF">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-    ${label||'Export PDF'}
-  </a>`;
+function pdfBtn(type,label) {
+  return `<button type="button" class="btn btn-outline btn-sm" onclick="downloadStatement(this,'${type}')">${label || 'Export PDF'}</button>`;
+}
+async function downloadStatement(button,type) {
+  const current=activeWorkspace(), period=S.periodId;
+  button.disabled=true;
+  try {
+    const response=await fetch('/api/statements/export-pdf/'+period+'?type='+type,{headers:{Authorization:'Bearer '+S.token}});
+    if (!current()) return;
+    if (!response.ok) { const err=await response.json().catch(()=>({})); throw new Error(err.detail || 'Export failed'); }
+    const blob=await response.blob();
+    if (!current()) return;
+    const url=URL.createObjectURL(blob), link=document.createElement('a');
+    link.href=url; link.download=type+'-'+period+'.pdf'; link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  } catch (err) { if (current()) alert(err.message); }
+  finally { button.disabled=false; }
+}
+function renderOntologyReport(design) {
+  const nodes=design.graph?.nodes || [];
+  const host=document.getElementById('tabOntology');
+  host.innerHTML=`<div class="card card-pad"><h3>Period ontology</h3>
+    <p>${escHtml(design.error || (nodes.length ? 'Entity types and their recorded instance counts.' : 'Upload source rows to build the period graph.'))}</p>
+    <div class="entity-grid">${nodes.map(n=>`<div class="entity-card"><div class="entity-count">${Number(n.count)||0}</div><div class="entity-label">${escHtml(n.label||n.id)}</div></div>`).join('')}</div>
+    <button class="btn btn-outline btn-sm" onclick="goScreen('graph')">Open ontology review</button></div>`;
+}
+let evidenceRequest=0;
+function openEvidence(title) {
+  const dialog=document.getElementById('evidenceDialog'), host=document.getElementById('evidenceBody');
+  document.getElementById('evidenceTitle').textContent=title; host.textContent='Loading evidence…';
+  if (!dialog.open) dialog.showModal();
+  const request=++evidenceRequest, workspace=activeWorkspace();
+  return {host, current:()=>request===evidenceRequest && workspace() && dialog.open};
+}
+function entryButton(entry,period=S.periodId) {
+  return `<button type="button" class="evidence-link" data-detail="${escHtml(entry.detail_url || '')}" onclick="showJournal(${Number(entry.entry_id)},this.dataset.detail,${Number(period)})">Journal #${Number(entry.entry_id)}</button>`;
+}
+const statementKeys={revenue:'Revenue',cogs:'Cost of goods sold',gross_profit:'Gross profit',operating_expenses:'Operating expenses',waste:'Waste',net_profit:'Net profit'};
+async function showStatementEvidence(key,offset=0,period=S.periodId,statementId=null) {
+  if (!Object.hasOwn(statementKeys,key)) return;
+  const {host,current}=openEvidence(statementKeys[key]+' · source evidence');
+  const data=await api('GET','/statements/income/'+period+'/evidence/'+key+'?offset='+offset+'&limit=25');
+  if (!current()) return;
+  if (data.error) { host.textContent=data.error; return; }
+  if (statementId && statementId!==data.statement_id) { host.textContent='The period has been reissued since this answer. Ask for the latest figures.'; return; }
+  const fmt=n=>n==null?'—':Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+  host.innerHTML=`<p>${escHtml(S.summary?.company?.currency || '')} ${fmt(data.statement_amount)} on the issued statement · ${fmt(data.journal_amount)} from journals. ${data.reconciled?'Amounts reconcile.':'Amounts need reconciliation.'}</p>
+    ${data.items?.length?`<table><thead><tr><th>Journal and account</th><th>Source</th><th>Contribution</th></tr></thead><tbody>
+    ${data.items.map(item=>`<tr><td>${entryButton(item,period)} · ${escHtml(item.account_code)}</td><td>${escHtml(item.filename || 'No source file')}${item.source_row==null?'':' · data row '+Number(item.source_row)}<br>${escHtml(item.entity_key||'')}</td><td>${fmt(item.amount)}</td></tr>`).join('')}</tbody></table>`:'<p>No contributing journal lines.</p>'}
+    <p>${data.total?'Showing '+(offset+1)+'–'+Math.min(offset+data.items.length,data.total)+' of '+data.total:'0 lines'}</p>`;
+  for (const [label,start] of [['Previous',offset-data.limit],['Next',offset+data.limit]]) {
+    if (start<0 || start>=data.total) continue;
+    const button=document.createElement('button'); button.className='btn btn-outline btn-sm'; button.textContent=label;
+    button.onclick=()=>showStatementEvidence(key,start,period,data.statement_id); host.append(button);
+  }
+}
+async function showEntityRows(fileId,entity,offset=0) {
+  const {host,current}=openEvidence('Issued rows · '+entity);
+  const query=new URLSearchParams({file_id:fileId,entity_key:entity,limit:26,offset});
+  const rows=await api('GET','/records/list/'+S.periodId+'?'+query);
+  if (!current()) return;
+  if (!Array.isArray(rows)) { host.textContent=rows.error || 'Records unavailable.'; return; }
+  if (!rows.length) { host.textContent='No issued records match this file and entity.'; return; }
+  host.innerHTML=`<table><thead><tr><th>Source</th><th>Record</th><th>Type</th></tr></thead><tbody>
+    ${rows.slice(0,25).map(r=>`<tr><td>${r.raw_record_id?`<button type="button" class="evidence-link" onclick="showSourceRow(${Number(r.raw_record_id)})">Data row ${escHtml(r.source_row??'—')}</button>`:'Unavailable'}</td><td>#${Number(r.id)}</td><td>${escHtml(r.record_type)}</td></tr>`).join('')}</tbody></table>`;
+  for (const [label,available,next] of [['Previous',offset>0,offset-25],['Next',rows.length>25,offset+25]]) {
+    if (!available) continue;
+    const button=document.createElement('button'); button.className='btn btn-outline btn-sm'; button.textContent=label;
+    button.onclick=()=>showEntityRows(fileId,entity,next); host.append(button);
+  }
+}
+async function showSourceRow(rawId,period=S.periodId,offset=0) {
+  const {host,current}=openEvidence('Original source row');
+  const row=await api('GET','/records/'+period+'/source/'+rawId+'?offset='+offset);
+  if (!current()) return;
+  if (row.error) { host.textContent=row.error; return; }
+  const entity=e=>{
+    const name=escHtml(typeof e==='string'?e:(e?.name || e?.type || 'Entity'));
+    if (!e?.raw_record_id || e.raw_record_id===rawId) return name;
+    return `<button class="evidence-link" onclick="showSourceRow(${Number(e.raw_record_id)},${Number(period)})">${name}</button>`;
+  };
+  host.innerHTML=`<p>${escHtml(row.filename || '')} · data row ${escHtml(row.source_row??'—')}${row.sheet_name?' · '+escHtml(row.sheet_name):''}${row.worksheet_row?' · worksheet row '+Number(row.worksheet_row):''}</p>
+    <dl>${Object.entries(row.raw_data||{}).map(([k,v])=>`<dt>${escHtml(k)}</dt><dd>${escHtml(v??'')}</dd>`).join('')}</dl>
+    ${row.relationships?.length?`<h4>Relationships from this row</h4><ul>${row.relationships.map(r=>`<li>${entity(r.source)} → ${escHtml(r.type)} → ${entity(r.target)}</li>`).join('')}</ul>`:''}`;
+  for (const [label,next] of [['Previous relationships',offset>0?Math.max(0,offset-100):null],['More relationships',row.next_offset]]) {
+    if (next==null) continue;
+    const button=document.createElement('button'); button.className='btn btn-outline btn-sm'; button.textContent=label;
+    button.onclick=()=>showSourceRow(rawId,period,next); host.append(button);
+  }
+}
+async function showJournal(id,detailUrl,period=S.periodId) {
+  const {host,current}=openEvidence('Journal #'+id);
+  const path='/reports/'+period+'/entries/'+id;
+  const entry=await api('GET',detailUrl?.startsWith('/api'+path+'?') ? detailUrl.slice(4) : path);
+  if (!current()) return;
+  if (entry.error) { host.textContent=entry.error; return; }
+  host.innerHTML=`<p>${escHtml(entry.date||'Undated')} · ${escHtml(entry.description||'')}</p>
+    <p>${escHtml(entry.filename||'Source file unavailable')}${entry.source_row==null?'':' · data row '+Number(entry.source_row)}
+    ${entry.entity_key?' · '+escHtml(entry.entity_key):''}${entry.interpretation_version?' · interpretation v'+Number(entry.interpretation_version):''}</p>
+    <table><thead><tr><th>Account</th><th>Debit</th><th>Credit</th></tr></thead><tbody>${(entry.lines||[]).map(l=>`<tr><td>${escHtml(l.account_code||'')} ${escHtml(l.account_name||'')}</td><td>${escHtml(l.debit??0)}</td><td>${escHtml(l.credit??0)}</td></tr>`).join('')}</tbody></table>
+    ${entry.fields?.length?`<h4>Applied source meanings</h4><table><thead><tr><th>Source column</th><th>Business field</th><th>Accounting role</th><th>Value</th></tr></thead><tbody>${entry.fields.map(f=>`<tr><td>${escHtml(f.source_column)}</td><td>${escHtml(f.attribute)}</td><td>${escHtml(f.role||'—')}</td><td>${escHtml(f.value??'')}</td></tr>`).join('')}</tbody></table>`:''}
+    ${entry.raw_record_id?`<button class="btn btn-outline btn-sm" onclick="showSourceRow(${Number(entry.raw_record_id)},${Number(period)})">View original row and relationships</button>`:''}
+    ${entry.raw_data?`<details><summary>Original source row</summary><dl>${Object.entries(entry.raw_data).map(([k,v])=>`<dt>${escHtml(k)}</dt><dd>${escHtml(v??'')}</dd>`).join('')}</dl></details>`:''}`;
 }
 
 async function renderReports(data) {
+  const workspace=activeWorkspace(), current=()=>workspace() && S.summary===data;
   const inc=data.income_statement, cur=data.company.currency||'THB', fmt=n=>(n||0).toLocaleString('en-US');
-  const curSym=cur==='THB'?'฿ ':cur==='USD'?'$ ':cur+' ';
+  const curSym=cur==='THB'?'฿ ':cur==='USD'?'$ ':escHtml(cur)+' ';
   const lines=inc.lines||[], revLines=lines.filter(l=>l.line_type==='revenue'), cogsLines=lines.filter(l=>l.line_type==='cogs'), expLines=lines.filter(l=>l.line_type==='expense');
-  const gpPct=inc.revenue>0?((inc.gross_profit/inc.revenue)*100).toFixed(1):'0';
+  const gpPct=inc.revenue?((inc.gross_profit/inc.revenue)*100).toFixed(1)+'%':'Unavailable';
   const npPos=(inc.net_profit||0)>=0;
 
   /* ── Income Statement ── */
@@ -1636,8 +1719,8 @@ async function renderReports(data) {
     <div style="display:grid;grid-template-columns:1.15fr .85fr;gap:18px">
       <div class="stmt-card">
         <div class="stmt-head">
-          <div><span class="chip chip-mint">${CHECK_SVG} Ready</span><h3 style="margin-top:8px">Income Statement</h3></div>
-          <div class="row" style="gap:8px"><span class="stmt-meta">${escHtml(data.period.label||'')} &middot; ${cur}</span>${pdfBtn('income_statement','PDF')}</div>
+          <div><span class="chip chip-mint">${CHECK_SVG} Issued</span><h3 style="margin-top:8px">Income Statement</h3></div>
+          <div class="row" style="gap:8px"><span class="stmt-meta">${escHtml(data.period.label||'')} &middot; ${escHtml(cur)}</span>${pdfBtn('income_statement','PDF')}</div>
         </div>
         <div class="stmt-section-head">Revenue</div>
         ${revLines.length?revLines.map(l=>`<div class="stmt-row indent"><span class="lbl">${escHtml(l.line_name)}</span><span class="amt">${fmt(l.amount)}</span></div>`).join(''):`<div class="stmt-row indent"><span class="lbl">Revenue</span><span class="amt">${fmt(inc.revenue)}</span></div>`}
@@ -1660,10 +1743,11 @@ async function renderReports(data) {
           </div>
         </div>
         <div class="card card-pad">
-          <h3 style="font-size:14px;font-weight:700;margin-bottom:10px">Insights</h3>
+          <h3 style="font-size:14px;font-weight:700;margin-bottom:10px">Statement evidence</h3>
+          <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">${Object.entries(statementKeys).map(([k,label])=>`<button type="button" class="btn btn-outline btn-sm" onclick="showStatementEvidence('${k}')">${label}</button>`).join('')}</div>
           <div class="col" style="gap:10px">
             <div class="row" style="align-items:flex-start;gap:10px;padding:10px;border-radius:10px;background:var(--brand-soft);border:1px solid #D6CFFF"><span style="width:22px;height:22px;border-radius:50%;background:var(--brand);color:white;display:grid;place-items:center;font-size:11px;font-weight:700;flex-shrink:0">↗</span><p style="font-size:13px;color:var(--ink-2);line-height:1.45">Revenue totals <b>${curSym}${fmt(inc.revenue)}</b> for ${escHtml(data.period.label||'period')}.</p></div>
-            <div class="row" style="align-items:flex-start;gap:10px;padding:10px;border-radius:10px;background:var(--mint-soft);border:1px solid #A7F3D0"><span style="width:22px;height:22px;border-radius:50%;background:var(--mint);color:white;display:grid;place-items:center;font-size:11px;font-weight:700;flex-shrink:0">✓</span><p style="font-size:13px;color:var(--ink-2);line-height:1.45">Gross margin: <b>${gpPct}%</b></p></div>
+            <div class="row" style="align-items:flex-start;gap:10px;padding:10px;border-radius:10px;background:var(--mint-soft);border:1px solid #A7F3D0"><span style="width:22px;height:22px;border-radius:50%;background:var(--mint);color:white;display:grid;place-items:center;font-size:11px;font-weight:700;flex-shrink:0">✓</span><p style="font-size:13px;color:var(--ink-2);line-height:1.45">Gross margin: <b> ${gpPct}</b></p></div>
           </div>
           <button class="btn btn-primary btn-sm" style="margin-top:14px;width:100%;justify-content:center" onclick="goScreen('graph')">Review ontology graph →</button>
         </div>
@@ -1673,6 +1757,7 @@ async function renderReports(data) {
   /* ── Balance Sheet (async fetch) ── */
   document.getElementById('tabBs').innerHTML=`<div style="padding:48px;text-align:center;color:var(--ink-3)"><div class="dot dot-pulse" style="color:var(--brand);display:inline-block;margin-bottom:12px"></div><p>Loading balance sheet…</p></div>`;
   api('GET','/statements/balance-sheet/'+S.periodId).then(bs=>{
+    if (!current()) return;
     if(bs&&!bs.error){
       const t=bs.totals||{}, bsRows=(sec,items)=>items.map(r=>`<div class="stmt-row indent"><span class="lbl">${escHtml(r.account_name)}</span><span class="amt">${fmt(r.amount)}</span></div>`).join('');
       const balanced=t.balanced, color=balanced?'var(--mint)':'var(--rose)';
@@ -1681,8 +1766,9 @@ async function renderReports(data) {
           <div class="stmt-card">
             <div class="stmt-head">
               <div><span class="chip ${balanced?'chip-mint':'chip-amber'}">${balanced?CHECK_SVG+'&nbsp;Balanced':'⚠ Unbalanced'}</span><h3 style="margin-top:8px">Balance Sheet</h3></div>
-              <div class="row" style="gap:8px"><span class="stmt-meta">${escHtml(bs.period_label||'')} &middot; ${cur}</span>${pdfBtn('balance_sheet','PDF')}</div>
+              <div class="row" style="gap:8px"><span class="stmt-meta">${escHtml(bs.period_label||'')} &middot; ${escHtml(cur)}</span>${pdfBtn('balance_sheet','PDF')}</div>
             </div>
+            ${bs.scope_note?`<p class="field-hint">${escHtml(bs.scope_note)}</p>`:''}
             <div class="stmt-section-head">Assets</div>
             ${bsRows('assets',bs.assets||[])}
             <div class="stmt-row" style="font-weight:700"><span class="lbl" style="color:var(--ink)">Total Assets</span><span class="amt">${curSym}${fmt(t.total_assets||0)}</span></div>
@@ -1715,6 +1801,7 @@ async function renderReports(data) {
 
   /* ── Trial Balance ── */
   api('GET','/statements/trial-balance/'+S.periodId).then(tbRes=>{
+    if (!current()) return;
     const tb=tbRes&&tbRes.trial_balance?tbRes.trial_balance:[];
     if(!tb.length){
       document.getElementById('tabTb').innerHTML=`<div class="card card-pad" style="text-align:center;padding:40px;color:var(--ink-3)"><p>No trial balance data. Run the pipeline first.</p></div>`;
@@ -1768,19 +1855,13 @@ async function renderReports(data) {
       </div>`;
   });
 
-  /* ── Ontology tab ── */
-  const ec=data.entity_counts||{};
-  const entityDefs=[{type:'Branch',icon:'🎪',color:'var(--brand)'},{type:'SKU',icon:'📦',color:'var(--amber)'},{type:'Supplier',icon:'🏭',color:'var(--mint)'},{type:'Customer',icon:'👤',color:'var(--spark)'}];
-  document.getElementById('tabOntology').innerHTML=`<div>
-    <div style="margin-bottom:20px"><h3 style="font-size:16px;font-weight:700;margin-bottom:6px">Entity Map</h3><p style="font-size:13px;color:var(--ink-3)">Entities extracted from your source files.</p></div>
-    <div class="entity-grid">${entityDefs.map(e=>`<div class="entity-card"><div style="font-size:28px;margin-bottom:8px">${e.icon}</div><div class="entity-count" style="color:${e.color}">${ec[e.type]||0}</div><div class="entity-label">${e.type}s</div></div>`).join('')}</div>
-    <div style="margin-top:20px"><button class="btn btn-spark btn-sm" onclick="goScreen('graph')">Open full ontology graph →</button></div></div>`;
-
   /* ── Exceptions tab (real data) ── */
   api('GET','/statements/exceptions/'+S.periodId).then(exList=>{
+    if (!current()) return;
+    if (exList.error) { document.getElementById('tabExceptions').textContent=exList.error; return; }
     const excs=Array.isArray(exList)?exList:[];
     if(!excs.length){
-      document.getElementById('tabExceptions').innerHTML=`<div class="card card-pad" style="text-align:center;padding:48px;color:var(--ink-3)"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 14px;display:block"><polyline points="20 6 9 17 4 12"/></svg><h3 style="font-size:16px;font-weight:700;color:var(--ink);margin-bottom:6px">No exceptions</h3><p style="font-size:13.5px">All validation checks passed.</p></div>`;
+      document.getElementById('tabExceptions').innerHTML=`<div class="card card-pad" style="text-align:center;padding:48px;color:var(--ink-3)"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="margin:0 auto 14px;display:block"><polyline points="20 6 9 17 4 12"/></svg><h3 style="font-size:16px;font-weight:700;color:var(--ink);margin-bottom:6px">No exceptions</h3><p style="font-size:13.5px">No record-level exceptions were returned for this period.</p></div>`;
       return;
     }
     const sevColor={critical:'var(--rose)',warning:'var(--amber)',info:'var(--brand)'};
@@ -1806,8 +1887,6 @@ async function renderReports(data) {
     </div>`;
   });
 
-  /* ── Sequence 3 — Validation Agent (TFRS for SMEs) ── */
-  renderValidation();
 }
 
 /* SQ3 — fetch + render the native validation-agent findings */
@@ -1815,12 +1894,11 @@ async function renderValidation(){
   const host=document.getElementById('tabValidation');
   if(!host||!S.periodId) return;
   host.innerHTML=`<div class="card card-pad" style="text-align:center;padding:40px;color:var(--ink-3)"><span class="dot dot-pulse" style="color:var(--brand)"></span> Loading SQ3 validation…</div>`;
+  const current=activeWorkspace();
   const data=await api('GET','/validate/'+S.periodId);
+  if (!current()) return;
   if(!data||data.error){
-    host.innerHTML=`<div class="card card-pad" style="text-align:center;padding:40px;color:var(--ink-3)">
-      <h3 style="font-size:16px;font-weight:700;color:var(--ink);margin-bottom:6px">No validation yet</h3>
-      <p style="font-size:13.5px;margin-bottom:14px">Run Sequence 3 to validate your books against TFRS for SMEs.</p>
-      <button class="btn btn-spark btn-sm" onclick="runValidationAgent()">Run SQ3 validation</button></div>`;
+    host.textContent=data?.error || 'Validation unavailable.';
     return;
   }
   paintValidation(data);
@@ -1833,25 +1911,27 @@ function paintValidation(data){
   if(!findings.length){
     host.innerHTML=`<div class="card card-pad" style="text-align:center;padding:40px;color:var(--ink-3)">
       <h3 style="font-size:16px;font-weight:700;color:var(--ink);margin-bottom:6px">No findings</h3>
-      <p style="font-size:13.5px;margin-bottom:14px">SQ3 hasn't been run for this period yet.</p>
-      <button class="btn btn-spark btn-sm" onclick="runValidationAgent()">Run SQ3 validation</button></div>`;
+      <p style="font-size:13.5px;margin-bottom:14px">${escHtml(data.message || (S.review?.status==='approved' ? 'No saved findings for this period.' : reviewMessage(S.review?.status, !!S.summary?.income_statement)))}</p>
+      <button class="btn btn-spark btn-sm" onclick="runValidationAgent()" ${S.review?.status!=='approved'?'disabled':''}>Run validation</button></div>`;
     return;
   }
   const verdictMap={clean:['var(--mint)','var(--mint-soft)','Clean — no blocking issues'],
                     review:['var(--amber)','var(--amber-soft)','Review — warnings to clear'],
-                    blocked:['var(--rose)','var(--rose-soft)','Blocked — critical failures']};
+                    blocked:['var(--rose)','var(--rose-soft)','Blocked — critical failures'],
+                    partial:['var(--amber)','var(--amber-soft)','Some checks could not run'],
+                    not_checked:['var(--ink-3)','var(--surface-2)','No evaluated checks']};
   const v=verdictMap[s.verdict]||verdictMap.review;
   const stColor={pass:'var(--mint)',warning:'var(--amber)',fail:'var(--rose)'};
   const stBg={pass:'var(--mint-soft)',warning:'var(--amber-soft)',fail:'var(--rose-soft)'};
-  const catLabel={revenue:'Revenue recognition',inventory:'Inventory valuation',cutoff:'Period cut-off',completeness:'Completeness',classification:'Classification',structure:'Structure',general:'General'};
+  const catLabel={revenue:'Revenue recognition',inventory:'Inventory valuation',cutoff:'Period cut-off',completeness:'Completeness',classification:'Classification',structure:'Structure',general:'General',ontology:'Company ontology'};
   const open=findings.filter(f=>f.ack_status==='open');
   host.innerHTML=`<div>
     <div class="row" style="justify-content:space-between;margin-bottom:16px;align-items:flex-start">
       <div>
         <h3 style="font-size:16px;font-weight:700">Sequence 3 — Validation Agent</h3>
-        <p style="font-size:13px;color:var(--ink-3);margin-top:2px">Cross-checked against <strong>${escHtml(findings[0].standard||'TFRS for SMEs')}</strong> · ${findings.length} finding${findings.length!==1?'s':''} (${open.length} open)</p>
+        <p style="font-size:13px;color:var(--ink-3);margin-top:2px">${findings.length} finding${findings.length!==1?'s':''} · ${open.length} open${data.model_status?' · Model layer '+escHtml(data.model_status.replaceAll('_',' ')):''}</p>
       </div>
-      <button class="btn btn-outline btn-sm" onclick="runValidationAgent()">⟳ Re-run SQ3</button>
+      <button class="btn btn-outline btn-sm" onclick="runValidationAgent()" ${S.review?.status!=='approved'?'disabled':''}>Re-run validation</button>
     </div>
     <div class="row" style="gap:12px;margin-bottom:18px">
       <div style="flex:1;padding:14px 16px;border-radius:12px;background:${v[1]};border:1px solid ${v[0]}33">
@@ -1859,8 +1939,8 @@ function paintValidation(data){
         <div style="font-size:15px;font-weight:700;color:var(--ink);margin-top:3px">${v[2]}</div>
       </div>
       <div style="width:160px;padding:14px 16px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)">
-        <div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)">Compliance score</div>
-        <div style="font-size:22px;font-weight:800;color:var(--ink);margin-top:2px">${(s.compliance_score!=null?s.compliance_score:0)}%</div>
+        <div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)">Rule-check score</div>
+        <div style="font-size:22px;font-weight:800;color:var(--ink);margin-top:2px">${s.compliance_score==null?'—':Number(s.compliance_score)+'%'}</div>
       </div>
     </div>
     <div class="col" style="gap:8px">
@@ -1878,12 +1958,15 @@ function paintValidation(data){
             <span class="mono" style="font-size:10.5px;color:var(--ink-3);white-space:nowrap">${escHtml(f.section_ref||'')}</span>
           </div>
           <p style="font-size:13px;color:var(--ink-2);line-height:1.5">${escHtml(f.finding||'')}</p>
+          ${f.evidence && Object.keys(f.evidence).length ? `<details style="margin:8px 0"><summary>Finding evidence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">${escHtml(JSON.stringify(f.evidence,null,2))}</pre>
+            ${(Array.isArray(f.evidence.rows)?f.evidence.rows:[]).filter(r=>r.raw_record_id).map(r=>`<button class="btn btn-outline btn-sm" onclick="showSourceRow(${Number(r.raw_record_id)})">${escHtml(r.filename || 'Source')} · row ${escHtml(r.source_row||'')}</button>`).join('')}</details>`:''}
           ${f.recommendation?`<p style="font-size:12px;color:var(--ink-3);margin-top:5px"><strong>Fix:</strong> ${escHtml(f.recommendation)}</p>`:''}
           <div class="row" style="justify-content:space-between;margin-top:7px;align-items:center">
-            <span class="mono" style="font-size:10.5px;color:var(--ink-3)">confidence ${Math.round((f.confidence||0)*100)}%${f.affected_entities&&f.affected_entities.length?' · '+f.affected_entities.join(', '):''}</span>
+            <span class="mono" style="font-size:10.5px;color:var(--ink-3)">confidence ${Math.round((f.confidence||0)*100)}%${f.affected_entities&&f.affected_entities.length?' · '+f.affected_entities.map(escHtml).join(', '):''}</span>
             ${f.status!=='pass'?`<div class="row" style="gap:6px">
               ${f.ack_status==='open'?`<button class="btn btn-outline" style="font-size:11px;padding:3px 9px" onclick="ackFinding(${f.id},'acknowledged')">Acknowledge</button>
-              <button class="btn btn-outline" style="font-size:11px;padding:3px 9px" onclick="ackFinding(${f.id},'dismissed')">Dismiss</button>`:`<span class="mono" style="font-size:10.5px;color:var(--ink-3)">${escHtml(f.ack_status)}</span>
+              <button class="btn btn-outline" style="font-size:11px;padding:3px 9px" onclick="ackFinding(${Number(f.id)},'dismissed')">Dismiss</button>
+              <button class="btn btn-outline" style="font-size:11px;padding:3px 9px" onclick="ackFinding(${Number(f.id)},'fixed')">Mark fixed</button>`:`<span class="mono" style="font-size:10.5px;color:var(--ink-3)">${escHtml(f.ack_status)}</span>
               <button class="btn btn-outline" style="font-size:11px;padding:3px 9px" onclick="ackFinding(${f.id},'open')">Reopen</button>`}
             </div>`:''}
           </div>
@@ -1897,7 +1980,8 @@ async function runValidationAgent(){
   if(!S.periodId){ alert('No period — upload a file first.'); return; }
   const host=document.getElementById('tabValidation');
   if(host) host.innerHTML=`<div class="card card-pad" style="text-align:center;padding:40px;color:var(--ink-3)"><span class="dot dot-pulse" style="color:var(--brand)"></span> Running SQ3 validation agent…</div>`;
-  const res=await api('POST','/validate/'+S.periodId+'/run');
+  const current=activeWorkspace(), res=await api('POST','/validate/'+S.periodId+'/run');
+  if (!current()) return;
   if(res&&!res.error){ paintValidation(res); }
   else { if(host) host.innerHTML=`<div class="card card-pad" style="padding:30px;color:var(--rose)">SQ3 failed: ${escHtml((res&&res.error)||'unknown')}</div>`; }
 }
@@ -1913,7 +1997,7 @@ function switchReportTab(tab) {
   S.reportTab = tab;
   ++predictiveRequest;
   const isPredictive = tab === 'predictive';
-  const hasStatements = Boolean(S.summary?.income_statement);
+  const hasStatements = Boolean(S.summary?.income_statement) || ['ontology','validation'].includes(tab);
   document.getElementById('reportsEmpty').style.display = !isPredictive && !hasStatements ? 'block' : 'none';
   document.getElementById('reportsContent').style.display = !isPredictive && hasStatements ? 'block' : 'none';
   for (const button of document.querySelectorAll('.report-tab')) {
@@ -1925,6 +2009,7 @@ function switchReportTab(tab) {
   const host = document.getElementById('tabPredictive');
   host.replaceChildren();
   if (isPredictive) loadPredictiveReport();
+  if (tab==='validation') renderValidation();
 }
 
 async function loadPredictiveReport() {
@@ -2003,15 +2088,18 @@ function predictiveReportMarkup(report) {
   const money = amount => amount == null ? '—' : format.format(amount);
   const currency = escHtml(report.currency);
   const evidenceText = entries => entries.map(e => [
-    e.filename || (e.file_id != null && 'File #' + e.file_id),
-    e.source_row != null && 'data row ' + e.source_row,
-    'Journal #' + e.entry_id, e.record_id != null && 'record #' + e.record_id,
-  ].filter(Boolean).map(escHtml).join(' · ')).join('<br>');
+    escHtml(e.filename || (e.file_id != null ? 'File #' + e.file_id : '')),
+    e.source_row != null && 'data row ' + Number(e.source_row),
+    entryButton(e), e.entity_key && escHtml(e.entity_key),
+  ].filter(Boolean).join(' · ')).join('<br>');
   const coverageText = coverage.posting_days
     ? `${escHtml(coverage.first_date)} to ${escHtml(coverage.last_date)} · ${escHtml(coverage.entry_count)} posted entries across ${escHtml(coverage.posting_days)} posting days`
     : 'No qualifying dated postings in this period.';
+  const fileCoverage=coverage.files?.length?`<details class="card card-pad"><summary>Source coverage by file</summary><div class="predictive-table"><table><thead><tr><th>File</th><th>Row entity</th><th>Source rows</th><th>Extracted records</th><th>Records with postings</th></tr></thead><tbody>
+    ${coverage.files.map(f=>`<tr><td>${escHtml(f.filename)}</td><td>${escHtml(f.proposed_entity_key || 'Unreviewed')}</td><td>${Number(f.source_rows)}</td><td>${Number(f.extracted_records)}</td><td>${Number(f.records_with_postings)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
   const risks = report.risks.length ? `<section class="card card-pad"><h3>Risk flags</h3>
-    <ul>${report.risks.map(r => `<li>${escHtml(r.message)} <span class="evidence">(${escHtml(r.count)} flagged${r.blocks_outlook ? ', blocks outlook' : ''})</span></li>`).join('')}</ul></section>` : '';
+    <ul>${report.risks.map(r => `<li>${escHtml(r.message)} <span class="evidence">(${escHtml(r.count)} flagged${r.blocks_outlook ? ', blocks outlook' : ''})</span>
+    ${(r.evidence||[]).filter(e=>e.raw_record_id).map(e=>`<button class="evidence-link" onclick="showSourceRow(${Number(e.raw_record_id)})">${escHtml(e.filename || 'File')} · data row ${escHtml(e.source_row??'—')}</button>`).join(' · ')}</li>`).join('')}</ul></section>` : '';
   const observations = report.status === 'empty'
     ? undated ? '' : `<section class="card card-pad"><h3>No posted movements to report</h3>
         <p>Review the period’s source files and journal postings.</p></section>`
@@ -2047,56 +2135,112 @@ function predictiveReportMarkup(report) {
       <p><strong>Confidence · ${escHtml(confidence.level)}</strong> ${confidence.reason !== outlook.reason ? escHtml(confidence.reason) : ''}</p></section>
     ${risks}
     ${report.status !== 'empty' ? `<section class="card card-pad"><h3>Turning points</h3>${turns || '<p>No direction reversals identified in the available postings.</p>'}</section>` : ''}
-    ${daily}<p class="evidence">${escHtml(report.methodology)}</p></div>`;
+    ${daily}${fileCoverage}<p class="evidence">${escHtml(report.methodology)}</p></div>`;
 }
 
 /* ════════ CHAT ════════ */
 async function sendChat(e) {
   if(e) e.preventDefault();
-  const input=document.getElementById('chatInput'); const q=input.value.trim();
-  if(!q) return; input.value=''; appendMessage('user',q);
-  const btn=document.getElementById('chatBtn'); btn.disabled=true;
-  const thinkEl=document.createElement('div');
-  thinkEl.className='msg-row ai';
-  thinkEl.innerHTML=`<span class="msg-avatar" style="background:var(--spark)">S</span><div class="msg-bubble" style="background:var(--surface);border:1px solid var(--line);color:var(--ink-3)"><span class="dot dot-pulse" style="color:var(--brand)"></span> Thinking…</div>`;
-  const msgs=document.getElementById('chatMessages'); msgs.appendChild(thinkEl); msgs.scrollTop=msgs.scrollHeight;
-  const res=await api('POST','/chat/',{message:q,period_id:S.periodId,session_id:S.chatSessionId});
-  msgs.removeChild(thinkEl);
-  if(res.error) appendMessage('ai','Sorry, I couldn\'t reach the engine. '+res.error);
-  else { S.chatSessionId=res.session_id||S.chatSessionId; appendMessage('ai',res.answer||'No response.'); }
-  btn.disabled=false;
+  const input=document.getElementById('chatInput'), q=input.value.trim(), btn=document.getElementById('chatBtn');
+  if (!q || !S.periodId || btn.disabled) return;
+  const current=activeWorkspace(), comparison=Number(document.getElementById('chatCompare').value);
+  const body={message:q,period_id:S.periodId,session_id:S.chatSessionId};
+  if (comparison) body.compare_period_id=comparison;
+  input.value=''; appendMessage('user',q); btn.disabled=true;
+  const pending=appendMessage('ai','Reading this period’s evidence…');
+  const res=await api('POST','/chat/',body);
+  if (!current()) return;
+  pending.remove(); btn.disabled=false;
+  if (res.error) { appendMessage('ai',res.error); return; }
+  S.chatSessionId=res.session_id||S.chatSessionId;
+  const sources=Array.isArray(res.sources) ? res.sources : res.evidence || [];
+  appendMessage('ai',res.answer||'No answer returned.',sources);
 }
-function sendSuggestion(text){document.getElementById('chatInput').value=text;sendChat(null);}
-function appendMessage(role,text){
-  const msgs=document.getElementById('chatMessages'); const div=document.createElement('div');
+function sendSuggestion(text){ document.getElementById('chatInput').value=text; sendChat(null); }
+function appendMessage(role,text,sources=[]) {
+  const msgs=document.getElementById('chatMessages'), div=document.createElement('div');
+  if (!msgs.querySelector('.msg-row')) msgs.replaceChildren();
   div.className='msg-row '+(role==='user'?'user':'ai');
-  div.innerHTML=`<span class="msg-avatar" style="background:${role==='user'?'var(--brand)':'var(--spark)'}">${role==='user'?(S.userName[0]||'U').toUpperCase():'S'}</span><div class="msg-bubble">${escHtml(text)}</div>`;
-  msgs.appendChild(div); msgs.scrollTop=msgs.scrollHeight;
+  div.innerHTML=`<span class="msg-avatar" style="background:${role==='user'?'var(--brand)':'var(--spark)'}">${role==='user'?escHtml((S.userName[0]||'U').toUpperCase()):'S'}</span><div class="msg-bubble">${escHtml(text)}</div>`;
+  if (sources.length) {
+    const details=document.createElement('details'), summary=document.createElement('summary');
+    summary.textContent='Sources ('+sources.length+')'; details.append(summary);
+    for (const source of sources) {
+      const p=document.createElement('p'); p.className='evidence-source';
+      if (source?.detail_url && S.periods.some(period=>period.id===source.period_id)) {
+        const button=document.createElement('button'); button.className='evidence-link'; button.textContent=source.label;
+        button.onclick=()=>openChatSource(source); p.append(button);
+      } else p.textContent=source?.label || source;
+      details.append(p);
+    }
+    div.querySelector('.msg-bubble').append(details);
+  }
+  msgs.appendChild(div); msgs.scrollTop=msgs.scrollHeight; return div;
 }
 
-/* ════════ GRAPH SCREEN ════════
- * GRAPH_NODES / GRAPH_EDGES start with a placeholder so the screen renders even
- * before any data has been ingested. After a successful upload (or whenever the
- * graph screen is shown) we call loadOntology() which fetches the real schema
- * from /api/companies/{id}/ontology and overwrites these arrays. */
+async function openChatSource(source) {
+  const period=source.period_id;
+  if (source.kind==='statement_line') return showStatementEvidence(source.line_key,0,period,source.statement_id);
+  if (source.kind==='journal') return showJournal(source.journal_id,source.detail_url,period);
+  if (source.raw_record_id) return showSourceRow(source.raw_record_id,period);
+  const {host,current}=openEvidence(source.label);
+  const routes=[
+    ['/interpretations/'+period,data=>{
+      const file=data.files.find(f=>f.file_id===source.file_id);
+      if (!file || file.version!==source.revision) return 'This file meaning has changed. Ask for its current interpretation.';
+      return file.interpretation?.fields.find(field=>field.source_column===source.source_column);
+    }],
+    ['/validate/'+period,data=>source.finding_id?data.findings.find(f=>f.id===source.finding_id):data.summary],
+    ['/design/'+period,data=>data.graph.nodes.map(n=>({entity:n.label,owner:n.department,objective:n.objective}))],
+    ['/statements/trial-balance/'+period,data=>data.trial_balance],
+    ['/reports/'+period+'/predictive',data=>({coverage:data.coverage,risks:data.risks,outlook:data.outlook})]
+  ];
+  const route=routes.find(([path])=>source.detail_url==='/api'+path);
+  if (!route) { host.textContent='The cited resource is unavailable.'; return; }
+  const data=await api('GET',route[0]);
+  if (!current()) return;
+  if (data.error) { host.textContent=data.error; return; }
+  const detail=route[1](data);
+  const pre=document.createElement('pre'); pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';
+  pre.textContent=typeof detail==='string'?detail:JSON.stringify(detail??'The cited record has changed.',null,2);
+  host.replaceChildren(pre);
+}
+
+/* ════════ GRAPH SCREEN ════════ */
 let GRAPH_NODES = [], GRAPH_EDGES = [];
 let graphRequest = 0;
 async function loadOntology() {
   const state = {company: S.companyId, period: S.periodId, token: S.token};
   const request = ++graphRequest;
-  GRAPH_NODES = []; GRAPH_EDGES = [];
+  GRAPH_NODES = []; GRAPH_EDGES = []; S.displayedSignature=null;
+  delete document.getElementById('graphInspector').dataset.dirty;
+  document.getElementById('graphRejected').replaceChildren();
+  document.getElementById('graphNodeSelect').replaceChildren(new Option('Choose an entity',''));
   document.getElementById('graphEntityTypes').replaceChildren();
   document.getElementById('graphTotals').textContent = '';
   document.getElementById('graphInspector').textContent = 'Select an entity or relationship to inspect it.';
   buildGraph();
   if (!state.company || !state.period) return;
-  const data = await api('GET', '/companies/' + state.company + '/ontology');
+  updateReview(null);
+  const data = await api('GET', '/design/' + state.period);
   if (request !== graphRequest || S.companyId !== state.company || S.periodId !== state.period || S.token !== state.token) return;
-  if (data.error) { document.getElementById('graphTotals').textContent = 'Graph unavailable'; return; }
-  GRAPH_NODES = data.nodes || [];
-  GRAPH_EDGES = data.edges || [];
-  S.ontologyConfirmed = data.period?.status === 'confirmed';
+  if (data.error) { document.getElementById('graphTotals').textContent = data.error; return; }
+  GRAPH_NODES = data.graph?.nodes || [];
+  GRAPH_EDGES = data.graph?.edges || [];
+  S.displayedSignature=data.review?.signature; updateReview(data.review); renderOntologyReport(data);
+  window.__linkFrom=null; setGraphTool('flow');
   document.getElementById('graphTotals').textContent = GRAPH_NODES.length + ' entities · ' + GRAPH_EDGES.length + ' relationships';
+  for (const node of GRAPH_NODES) document.getElementById('graphNodeSelect').add(new Option(node.label,node.id));
+  const rejected=data.graph?.rejected_nodes || [];
+  if (rejected.length) {
+    const host=document.getElementById('graphRejected'), title=document.createElement('h4');
+    title.textContent='Excluded entities'; host.append(title);
+    for (const node of rejected) {
+      const button=document.createElement('button'); button.type='button';button.className='btn btn-outline btn-sm';
+      button.textContent='Restore '+(node.label || node.id); button.onclick=()=>setEntityIncluded(node.design_id,true);
+      host.append(button);
+    }
+  }
   const types = [...new Set(GRAPH_NODES.map(n => n.type || n.category).filter(Boolean))];
   document.getElementById('graphEntityTypes').innerHTML = types.map(type => '<div class="rail-item">' + escHtml(type) + '</div>').join('');
   buildGraph();
@@ -2189,6 +2333,7 @@ function selectNode(id){
   gSelectedId='node:'+id;
   document.querySelectorAll('.node-group').forEach(g=>g.querySelector('rect')?.setAttribute('stroke-width','1.5'));
   const n=GRAPH_NODES.find(x=>x.id===id); if(!n) return;
+  document.getElementById('graphNodeSelect').value=n.id;
   // If user is in "link mode" capture the second click as a new relation
   if(window.__linkFrom){
     if(window.__linkFrom===n.id){ window.__linkFrom=null; return; }
@@ -2197,7 +2342,7 @@ function selectNode(id){
   }
   const g=document.getElementById('graphNodes').querySelectorAll('.node-group');
   g.forEach(el=>{ if(el.getAttribute('transform')===`translate(${n.x},${n.y})`) el.querySelector('rect')?.setAttribute('stroke-width','2.5'); });
-  const insp=document.getElementById('graphInspector');
+  const insp=document.getElementById('graphInspector'); delete insp.dataset.dirty; updateReview(S.review);
   const fileLinks = Array.isArray(n.interpretation_files) ? n.interpretation_files : [];
   function addFileLinks() {
     if (!fileLinks.length) return;
@@ -2211,6 +2356,8 @@ function selectNode(id){
         document.getElementById('meaningPanel').scrollIntoView({block:'start'});
       };
       group.append(button);
+      const rows=document.createElement('button'); rows.className='btn btn-outline btn-sm'; rows.type='button';
+      rows.textContent='Inspect issued rows'; rows.onclick=()=>showEntityRows(f.file_id,n.id); group.append(rows);
     }
     insp.append(group);
   }
@@ -2221,15 +2368,8 @@ function selectNode(id){
     return;
   }
   const objective = n.objective || '';
-  const department = n.department || 'Finance';
-  const sourceTag = (n.source||'llm').toLowerCase();
-  const sourceBadge = sourceTag==='memory'
-      ? '<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#E0FBE6;color:#067A47;font-weight:600">memory</span>'
-    : sourceTag==='user'
-      ? '<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#EDE9FE;color:#5B4BFB;font-weight:600">edited</span>'
-    : sourceTag==='fallback'
-      ? '<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#FEF3C7;color:#92400E;font-weight:600">fallback</span>'
-      : '<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:#DBEAFE;color:#1D4ED8;font-weight:600">llm</span>';
+  const department=n.department || '';
+  const sourceBadge=n.source ? '<span class="chip">'+escHtml(n.source)+'</span>' : '';
   insp.innerHTML=`
     <div class="row" style="gap:8px;margin-bottom:10px">
       <span style="width:10px;height:10px;border-radius:3px;background:${/^#[0-9a-f]{6}$/i.test(n.color)?n.color:"var(--ink-3)"}"></span>
@@ -2246,10 +2386,7 @@ function selectNode(id){
 
     <div class="insp-field">
       <label>Department / Owner</label>
-      <select id="ed_dept">
-        ${['Sales','Finance','Operations','Procurement','Inventory','HR'].map(d=>
-          `<option ${d===department?'selected':''}>${d}</option>`).join('')}
-      </select>
+      <input id="ed_dept" value="${escHtml(department)}" />
     </div>
 
     <div class="insp-field">
@@ -2259,11 +2396,12 @@ function selectNode(id){
 
     <div class="insp-field">
       <label>Constraints (JSON)</label>
+      <details class="field-hint"><summary>Match related source rows</summary><p>Use approved entity and field names from linked row types. This example matches an order reference and checks its quantity.</p><code>{"references":[{"entity":"PurchaseOrderLine","on":{"order_ref":"order_no"},"compare":{"quantity":"ordered_qty"}}]}</code></details>
       <textarea id="ed_cons" rows="3" style="width:100%;font-size:11.5px;font-family:var(--mono);padding:8px;border:1px solid var(--line);border-radius:8px">${escHtml(JSON.stringify(n.constraints||{},null,2))}</textarea>
     </div>
 
     <div class="insp-field">
-      <label>LLM confidence</label>
+      <label>Design confidence</label>
       <div class="conf-bar"><div style="width:${n.conf*100}%;background:${n.conf>=0.9?'var(--mint)':'var(--amber)'}"></div></div>
       <div class="row" style="justify-content:space-between;margin-top:6px">
         <span class="mono" style="font-size:11px;color:var(--ink-3)">${(n.conf*100).toFixed(1)}%</span>
@@ -2285,12 +2423,22 @@ function selectNode(id){
       <button class="btn btn-primary btn-sm" style="flex:1;justify-content:center" id="graphSaveEntity">Save edits</button>
       <button class="btn btn-outline btn-sm" style="flex:1;justify-content:center" id="graphStartLink">Link to…</button>
     </div>
+    <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" id="graphExclude">Exclude entity from graph</button>
     <p style="font-size:11px;color:var(--ink-3);margin-top:8px">In Link mode, click another node to create a relationship from this one.</p>`;
+  for (const control of insp.querySelectorAll('input,textarea')) control.oninput=()=>{insp.dataset.dirty='true';updateReview(S.review);};
+  document.getElementById('graphExclude').onclick=()=>setEntityIncluded(n.design_id,false);
   document.getElementById('graphSaveEntity').onclick = () => saveEntityEdits(n.id,n.design_id);
   document.getElementById('graphStartLink').onclick = () => startLink(n.id);
   addFileLinks();
 }
 
+async function setEntityIncluded(id,included) {
+  if (!included && !confirm('Exclude this entity and its relationships from the period graph? You can restore the entity in the graph sidebar.')) return;
+  const current=activeWorkspace(), res=await api('PATCH','/design/entity/'+id,{status:included?'edited':'rejected'});
+  if (!current()) return;
+  if (res.error) { alert(res.error); return; }
+  await loadOntology();
+}
 function startLink(fromId){
   window.__linkFrom = fromId;
   const ins = document.getElementById('graphInspector');
@@ -2300,7 +2448,8 @@ function startLink(fromId){
 
 async function createRelation(fromKey, toKey){
   if(!S.periodId){ alert('No period — upload a file first.'); return; }
-  const label = prompt('Relationship label (e.g. "places", "issues", "generates")','links_to') || 'links_to';
+  const label = prompt('Relationship label (e.g. "places", "issues", "generates")','links_to');
+  if (!label) return;
   const card  = prompt('Cardinality (1—1 / 1—N / N—N)','1—N') || '1—N';
   const obj   = prompt('Business reason for this link?','') || '';
   const res = await api('POST', '/design/' + S.periodId + '/relation',
@@ -2338,7 +2487,7 @@ async function runEntityDesigner(){
   const res = await api('POST', '/design/' + S.periodId + '/run');
   if(res && !res.error){
     await refreshOntologyGraph();
-    alert('LLM designed ' + (res.entities_proposed||0) + ' entities '
+    alert('Designed ' + (res.entities_proposed||0) + ' entities '
         + '(memory hits='+(res.memory_hits||0)+', llm='+(res.llm_calls||0)+', fallback='+(res.fallback_calls||0)+')');
   } else {
     alert('Designer failed: ' + (res?.error || 'unknown'));
@@ -2346,33 +2495,39 @@ async function runEntityDesigner(){
 }
 
 function selectEdge(id){
+  delete document.getElementById('graphInspector').dataset.dirty; updateReview(S.review);
   gSelectedId='edge:'+id;
   const e=GRAPH_EDGES.find(x=>x.id===id); if(!e) return;
   const fromN=GRAPH_NODES.find(n=>n.id===e.from), toN=GRAPH_NODES.find(n=>n.id===e.to);
   document.getElementById('graphInspector').innerHTML=`
     <span style="font-size:11px;font-weight:700;color:var(--ink-3);letter-spacing:.08em;text-transform:uppercase">Relation</span>
     <h3 style="margin-top:6px;font-size:17px;font-weight:700">${escHtml(fromN?.label||'')} → ${escHtml(toN?.label||'')}</h3>
-    <p style="font-size:12px;color:var(--ink-3);margin-top:4px">${e.dashed?'Inferred by Spark — confirm if correct.':'Confirmed from sample data.'}</p>
-    <div class="insp-field"><label>Label</label><input value="${escHtml(e.label)}" id="graphEdgeLabel"/></div>
-    <div class="insp-field"><label>Cardinality</label><select>
-      <option ${e.card==='1—1'?'selected':''}>1—1</option><option ${e.card==='1—N'?'selected':''}>1—N</option>
-      <option ${e.card==='N—1'?'selected':''}>N—1</option><option ${e.card==='N—N'?'selected':''}>N—N</option>
-    </select></div>
-    <div class="insp-field"><label>Status</label><select>
-      <option value="confirmed" ${!e.dashed?'selected':''}>Confirmed</option>
-      <option value="inferred" ${e.dashed?'selected':''}>Inferred</option>
-    </select></div>
-    <div class="row" style="gap:8px;margin-top:14px">
-      <button class="btn btn-outline btn-sm" style="flex:1;justify-content:center" id="graphConfirmEdge">Confirm</button>
-    </div>`;
-  document.getElementById('graphEdgeLabel').oninput = event => { e.label = event.target.value; };
-  document.getElementById('graphConfirmEdge').onclick = () => { e.dashed=false; buildGraph(); selectEdge(e.id); };
-
+    <div class="insp-field"><label>Relationship</label><p>${escHtml(e.label)}</p></div>
+    <div class="insp-field"><label>Cardinality</label><p>${escHtml(e.card || 'Unspecified')}</p></div>
+    <div class="insp-field"><label>Business purpose</label><p>${escHtml(e.objective || 'Unspecified')}</p></div>
+    <div class="insp-field"><label>Source</label><p>${escHtml(e.source || 'Unknown')} · ${escHtml(e.status || 'Unknown')}</p></div>
+    ${e.rel_id?'<button type="button" class="btn btn-outline btn-sm" id="graphDeleteEdge">Remove relationship</button>':''}`;
+  if (e.rel_id) document.getElementById('graphDeleteEdge').onclick=async ()=>{
+    if (!confirm('Remove this relationship from the period ontology?')) return;
+    const current=activeWorkspace(), res=await api('DELETE','/design/relation/'+e.rel_id);
+    if (!current()) return;
+    if (res.error) { alert(res.error); return; }
+    await loadOntology();
+  };
 }
-
 function setGraphTool(t) {
   document.getElementById('toolFlow').classList.toggle('active',t==='flow');
   document.getElementById('toolGrid').classList.toggle('active',t==='grid');
+  const columns=Math.min(4,Math.max(1,Math.ceil(Math.sqrt(GRAPH_NODES.length))));
+  let rowTop=40;
+  GRAPH_NODES.forEach((node,i)=>{
+    node.flowX??=node.x; node.flowY??=node.y;
+    if (t==='grid') {
+      if (i && i%columns===0) rowTop+=Math.max(...GRAPH_NODES.slice(i-columns,i).map(nodeH))+45;
+      node.x=40+(i%columns)*(NW+40); node.y=rowTop;
+    } else { node.x=node.flowX; node.y=node.flowY; }
+  });
+  buildGraph();
 }
 function graphZoom(d) {
   gZoom=Math.max(0.4,Math.min(1.8,gZoom+d));
@@ -2382,18 +2537,24 @@ function graphZoom(d) {
 function graphReset() { gZoom=0.78; document.getElementById('graphG').setAttribute('transform','scale(0.78)'); document.getElementById('zoomLabel').textContent='78%'; }
 
 async function confirmOntology() {
-  if (!S.periodId || document.getElementById('meaningConfirm').disabled) return;
-  const periodId = S.periodId, token = S.token;
-  const res = await api('POST', '/pipeline/' + S.periodId + '/confirm');
-  if (S.periodId !== periodId || S.token !== token) return;
-  if (res && !res.error) {
-    S.ontologyConfirmed = true;
-    const ob = document.getElementById('ontologyBanner');
-    if (ob) ob.style.display = 'none';
-    goScreen('app'); gotoTab('reports');
-  } else {
-    alert('Could not confirm: ' + (res && res.error ? res.error : 'unknown error'));
+  const button=document.getElementById('meaningConfirm'), status=document.getElementById('graphReviewStatus');
+  if (!S.periodId || button.disabled || !S.review?.signature) return;
+  const current=activeWorkspace(), signature=S.displayedSignature;
+  button.disabled=true; S.issuing=true; status.textContent='Processing the reviewed ontology…'; animatePipeline();
+  const res=await api('POST','/design/'+S.periodId+'/approve',{signature});
+  if (!current()) return;
+  S.issuing=false;
+  const pipeline=res.pipeline || {};
+  if (res.error || res.status!=='confirmed' || ['needs_interpretation','needs_ontology_approval'].includes(pipeline.status)) {
+    stopPipelineAnim(false); await Promise.all([loadOntology(),loadFileMeanings()]);
+    if (current()) status.textContent=res.error || pipeline.warning || 'Review the current interpretation before issuing this period.';
+    return;
   }
+  stopPipelineAnim(true); updateReview(res.review);
+  document.getElementById('procTitle').textContent='Processing complete';
+  document.getElementById('procSpinner').style.cssText='width:12px;height:12px;border-radius:50%;background:var(--mint)';
+  await loadSummary();
+  if (current()) { goScreen('app'); gotoTab('reports'); }
 }
 
 const meaningKinds = {
@@ -2408,7 +2569,6 @@ async function loadFileMeanings(preferredId = null, message = '') {
   const period = S.periodId, company = S.companyId, token = S.token;
   const request = ++meaningRequest;
   meaningFiles = []; meaningSelected = null;
-  document.getElementById('meaningConfirm').disabled = true;
   panel.textContent = period ? 'Loading file meanings…' : 'Select a company and upload a file to begin.';
   if (!period) return;
   const data = await api('GET', '/interpretations/' + period);
@@ -2420,10 +2580,7 @@ async function loadFileMeanings(preferredId = null, message = '') {
   meaningFiles = data.files || [];
   meaningRoles = data.roles_by_kind || {};
   S.pendingFileIds = meaningFiles.filter(f => f.status !== 'approved').map(f => f.file_id);
-  document.getElementById('meaningConfirm').disabled = !meaningFiles.length || !!S.pendingFileIds.length;
-  document.getElementById('ontologyBannerMessage').textContent = S.pendingFileIds.length
-    ? (S.pendingFileIds.length === 1 && S.meaningWarnings.get(S.pendingFileIds[0]) || 'Check the proposed interpretation to continue processing this period.')
-    : 'Inspect which source columns the engine used for each record.';
+  if (S.pendingFileIds.length) document.getElementById('meaningConfirm').disabled=true;
   if (S.summary) renderFileList(S.summary.files || []);
   if (!meaningFiles.length) {
     panel.innerHTML = '<p>Upload an Excel or CSV file to review its meaning.</p><button class="btn btn-outline btn-sm" onclick="goScreen(\'app\');gotoTab(\'upload\')">Go to uploads</button>';
@@ -2456,14 +2613,16 @@ function showFileMeaning(fileId, message = '') {
   const selectedKind = Object.hasOwn(meaningKinds, spec.record_kind) ? spec.record_kind : 'unknown';
   panel.innerHTML = `<form id="meaningForm" class="meaning-form">
     <div class="meaning-heading"><label>Source file<select id="meaningFile">${options}</select></label>
-      <span class="chip ${approved ? 'chip-mint' : 'chip-amber'}">${approved ? 'Approved' : 'Needs review'}</span></div>
+      <span class="chip ${approved ? 'chip-mint' : 'chip-amber'}">${approved ? 'Meaning approved' : 'Needs review'}</span></div>
     <div class="meaning-grid"><label>What does one row represent?<input id="meaningEntity" value="${escHtml(spec.entity_key || '')}" placeholder="e.g. BranchDelivery" required></label>
     <label>How should the engine use it?<select id="meaningKind">${Object.entries(meaningKinds).map(([key,name]) => '<option value="' + key + '"' + (selectedKind === key ? ' selected' : '') + '>' + escHtml(name) + '</option>').join('')}</select></label></div>
     <label>Business purpose<input id="meaningPurpose" value="${escHtml(spec.description || '')}" placeholder="What does this record document?"></label>
     <p id="meaningTreatment"></p>
     <div class="meaning-scroller"><table class="meaning-table"><thead><tr><th scope="col">Source column and sample values</th><th scope="col">Business field name</th><th scope="col">Accounting role</th><th scope="col">Field description</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${file.template_conflict?'<p class="meaning-warning">Earlier reviews disagree for this layout. Automatic reuse is suspended.</p>':''}
     <label class="meaning-reuse"><input type="checkbox" id="meaningReuse" ${file.auto_apply ? 'checked' : ''}>Use this meaning automatically for future files with the same source name and columns.</label>
-    <div class="meaning-actions"><button id="meaningSave" type="submit" class="btn btn-primary">${approved ? 'Apply changes' : 'Approve and apply'}</button>
+    <div class="meaning-actions"><button id="meaningSave" type="submit" class="btn btn-primary">${approved ? 'Save revised meaning' : 'Approve file meaning'}</button>
+      <button type="button" class="btn btn-outline btn-sm" id="meaningDiscard" hidden>Discard edits</button>
       <span>${escHtml(meaningSources[file.source] || file.source || '')}</span></div>
     <p id="meaningNotice" role="status" aria-live="polite">${escHtml(message)}</p></form>`;
   const form = document.getElementById('meaningForm');
@@ -2473,6 +2632,13 @@ function showFileMeaning(fileId, message = '') {
     warning.textContent = S.meaningWarnings.get(file.file_id);
     form.querySelector('.meaning-heading').after(warning);
   }
+  updateReview(S.review);
+  const discard=form.querySelector('#meaningDiscard');
+  form.addEventListener('input', e=>{
+    if (e.target.id==='meaningFile') return;
+    form.dataset.dirty='true'; discard.hidden=false; updateReview(S.review);
+  });
+  discard.onclick=()=>showFileMeaning(file.file_id);
   form.addEventListener('submit', saveFileMeaning);
   form.querySelector('#meaningFile').addEventListener('change', e => showFileMeaning(Number(e.target.value)));
   form.querySelector('#meaningKind').addEventListener('change', () => updateMeaningRoles(false));
@@ -2515,7 +2681,7 @@ async function saveFileMeaning(event) {
                           description:form.querySelector('#meaningPurpose').value.trim(), fields};
   const request = meaningRequest, period = S.periodId, company = S.companyId, token = S.token;
   const isCurrent = () => request === meaningRequest && period === S.periodId && company === S.companyId && token === S.token && form.isConnected;
-  button.disabled = true; notice.textContent = 'Applying interpretation…';
+  button.disabled = true; notice.textContent = 'Saving file meaning…';
   form.querySelector('#meaningFile').disabled = true;
   for (const field of form.querySelectorAll('input,select')) field.disabled = true;
   const res = await api('PUT', '/interpretations/files/' + file.file_id, {version:file.version, interpretation,
@@ -2534,14 +2700,9 @@ async function saveFileMeaning(event) {
     }
     return;
   }
-  S.meaningWarnings.delete(file.file_id);
-  if (res.pipeline && res.pipeline.status !== 'needs_interpretation') {
-    document.getElementById('procTitle').textContent = 'Processing complete';
-    document.getElementById('toReportsBtn').style.display = res.pipeline.income_statement ? 'flex' : 'none';
-    stopPipelineAnim(true);
-  }
+  delete form.dataset.dirty; S.meaningWarnings.delete(file.file_id);
   const noticeText = res.pipeline?.status === 'needs_interpretation'
-    ? 'Saved. Review the remaining files to continue processing this period.' : 'Saved and applied to this period.';
+    ? 'Meaning saved. Review the remaining source files.' : 'Meaning saved. Review the period ontology below.';
   await loadSummary();
   if (!isCurrent()) return;
   await Promise.all([loadFileMeanings(file.file_id, noticeText), loadOntology()]);

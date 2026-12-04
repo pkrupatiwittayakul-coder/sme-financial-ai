@@ -1,95 +1,82 @@
-"""File upload endpoints."""
+"""Import a CSV or every populated worksheet as separately reviewable evidence."""
 import shutil
 from pathlib import Path
 from uuid import uuid4
+
 from fastapi import APIRouter, UploadFile, File as FastFile, Depends, Form, HTTPException
-from sqlalchemy.orm import Session
-from backend.database import get_db, File as FileModel, RawRecord, Company
+from sqlalchemy.orm import Session, joinedload
+
+from backend.api.companies import _get_or_create_period
 from backend.api.records import require_owned_period
-from backend.services.auth_service import get_current_user
 from backend.config import UPLOAD_DIR
-from backend.services.file_parser import parse_file
+from backend.database import get_db, Company, Period, File as FileModel, FileSheet, RawRecord
+from backend.services.auth_service import get_current_user
 from backend.services.file_classifier import classify_file
+from backend.services.file_parser import parse_tables
+from backend.services.ontology_review import lock_period
 
 router = APIRouter()
 
 
-def _parse_and_save_file(company_id: int, period_id: int, file, db: Session):
-    """Parse uploaded file, store raw records, return (db_file, rows, columns)."""
-    filename = Path((file.filename or "upload").replace("\\", "/")).name
-    dest_path = Path(UPLOAD_DIR) / f"c{company_id}_p{period_id}_{uuid4().hex}{Path(filename).suffix}"
+def _save_upload(company_id, period_id, upload, db):
+    filename = Path((upload.filename or "upload").replace("\\", "/")).name
+    path = Path(UPLOAD_DIR) / f"c{company_id}_p{period_id}_{uuid4().hex}{Path(filename).suffix}"
     try:
-        with dest_path.open("xb") as target:
-            shutil.copyfileobj(file.file, target)
-        rows, columns, row_count = parse_file(str(dest_path))
-        if not rows or not columns:
+        with path.open("xb") as target:
+            shutil.copyfileobj(upload.file, target)
+        tables = parse_tables(path)
+        if not tables:
             raise ValueError("The file must contain a header and at least one data row.")
     except Exception as exc:
-        dest_path.unlink(missing_ok=True)
-        raise HTTPException(400, f"Could not parse file: {exc}") from exc
+        path.unlink(missing_ok=True)
+        raise HTTPException(400, f"Could not read the upload: {exc}") from exc
 
-    file_type, business_process, confidence = classify_file(filename, columns)
-    db_file = FileModel(period_id=period_id, filename=filename, path=str(dest_path),
-                        file_type=file_type, business_process=business_process,
-                        classification_confidence=confidence, row_count=row_count)
+    imported = []
     try:
-        db.add(db_file)
-        db.flush()
-        db.add_all(RawRecord(file_id=db_file.id, row_number=i, raw_data=row)
-                   for i, row in enumerate(rows))
+        lock_period(db, period_id)
+        for table in tables:
+            multi = len(tables) > 1
+            label = f"{filename} [{table.sheet_name}]" if multi else filename
+            kind, process, confidence = classify_file(label, table.columns)
+            file = FileModel(period_id=period_id, filename=label, path=str(path), file_type=kind,
+                             business_process=process, classification_confidence=confidence,
+                             row_count=len(table.rows))
+            db.add(file)
+            db.flush()
+            db.add(FileSheet(file_id=file.id, original_filename=filename, sheet_name=table.sheet_name, multi_sheet=multi))
+            db.add_all(RawRecord(file_id=file.id, row_number=number, raw_data=row)
+                       for number, row in zip(table.row_numbers, table.rows))
+            imported.append({"file_id": file.id, "filename": label, "file_type": kind,
+                             "sheet_name": table.sheet_name, "row_count": len(table.rows)})
         db.commit()
     except Exception:
         db.rollback()
-        dest_path.unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
         raise
-    return db_file, rows, columns
+    return imported
 
 
 @router.post("/auto")
-async def upload_and_process(
-    company_id: int = Form(...),
-    file: UploadFile = FastFile(...),
-    db: Session = Depends(get_db),
-    user=Depends(get_current_user),
-):
-    """Save raw evidence, design its interpretation, and process approved inputs."""
-    company = db.query(Company).filter(Company.id == company_id, Company.user_id == user.id).first()
+def upload_and_process(company_id: int = Form(...), file: UploadFile = FastFile(...),
+                             period_id: int | None = Form(None), db: Session = Depends(get_db),
+                             user=Depends(get_current_user)):
+    company = db.query(Company).filter_by(id=company_id, user_id=user.id).first()
     if not company:
         raise HTTPException(404, "Company not found")
-
-    # Get or create period
-    from backend.api.companies import _get_or_create_period
-    period = _get_or_create_period(company_id, db)
-    period_id = period.id
-
-    # Parse and save file
-    db_file, _, _ = _parse_and_save_file(company_id, period_id, file, db)
-
+    if period_id is None:
+        period_id = _get_or_create_period(company_id, db).id
+    elif not db.query(Period.id).filter_by(id=period_id, company_id=company_id).first():
+        raise HTTPException(404, "Period not found")
+    imported = _save_upload(company_id, period_id, file, db)
     from backend.api.pipeline import run_pipeline_internal
-    result = run_pipeline_internal(period_id, db, uploaded_file_id=db_file.id)
-
-    return {
-        "file_id": db_file.id,
-        "filename": db_file.filename,
-        "file_type": db_file.file_type,
-        "row_count": db_file.row_count,
-        "period_id": period_id,
-        "period_label": result.get("period_label", period.label),
-        **result,
-    }
+    result = run_pipeline_internal(period_id, db, uploaded_file_id=imported[0]["file_id"])
+    return {**imported[0], "files": imported, "period_id": period_id, **result}
 
 
 @router.get("/files/{period_id}", dependencies=[Depends(require_owned_period)])
 def list_files(period_id: int, db: Session = Depends(get_db)):
-    files = db.query(FileModel).filter(FileModel.period_id == period_id).all()
-    return [
-        {
-            "id": f.id,
-            "filename": f.filename,
-            "file_type": f.file_type,
-            "business_process": f.business_process,
-            "classification_confidence": f.classification_confidence,
-            "row_count": f.row_count,
-        }
-        for f in files
-    ]
+    files = db.query(FileModel).options(joinedload(FileModel.sheet), joinedload(FileModel.interpretation)).filter_by(
+        period_id=period_id).order_by(FileModel.id).all()
+    return [{"id": f.id, "filename": f.filename, "file_type": f.effective_kind,
+             "sheet_name": f.sheet.sheet_name if f.sheet else None, "business_process": f.business_process,
+             "classification_confidence": f.classification_confidence, "row_count": f.row_count} for f in files]

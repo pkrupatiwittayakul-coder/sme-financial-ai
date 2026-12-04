@@ -10,25 +10,37 @@ Repo: <https://github.com/pkrupatiwittayakul-coder/sme-financial-ai>
 
 ## The five-sequence pipeline
 
-| # | Sequence | Status | Owner | What happens |
-|---|---|---|---|---|
-| 1 | **Interpret source data** | Implemented | Claude API + local rules | For each tabular export, propose what one row represents, what each source column means and which columns have an accounting role. The row entity and its attributes can use the company's own vocabulary. |
-| 2 | **Approve and apply the ontology** | Implemented | Company owner + backend | Show source values beside each proposed field. Approved bindings drive record extraction and the graph's row counts. The owner can enable automatic reuse for the same company's matching export layout. |
-| 3 | **Native Validation Agent** | ✅ Live | Claude API + Rules | Uses the **SQ2 ontology** (entity objectives, department owners, constraints, and relationships) as its domain model, then validates the period's actual data against **TFRS / IFRS for SMEs** (Thai Financial Reporting Standards for SMEs). Runs two layers: (1) deterministic rule checks anchored to TFRS sections (revenue recognition §23, inventory valuation §13, cut-off, completeness, classification) using the ontology's entity metadata as assumptions about what each data entity *means*; (2) an LLM reasoning layer that feeds the full ontology graph + deterministic findings to Claude, which reasons about structural and standard-level compliance issues the rule layer cannot catch. Each finding carries a severity, TFRS section reference, affected entity keys from the ontology, evidence rows, confidence score, and a recommended fix. Findings persist in `agent_validations` and can be acknowledged, dismissed, or marked fixed. |
-| 4 | **Predictive Report** | Implemented | Posted journal data | The in-app report shows inventory and working-capital movements, daily reversals, source evidence and data-quality flags. A seven-day scenario is available when the recent posting history meets the coverage and validation checks. |
-| 5 | **Deep LLM Interaction** | 🔶 Foundation built | Claude API | Evidence-backed Q&A chat over the company's own books. The agent loads the income statement, trial balance, SQ3 validation findings, and importance-scored records as grounded context before every query — so answers are anchored to real numbers, not hallucinated. Persists `ChatSession` + `ChatMessage` history per period. Full deep-agent capabilities (multi-turn reasoning, cross-period comparison, drill-down) are planned for the next build cycle. |
+| Sequence | What the engine does |
+|---|---|
+| 1. Interpret sources | Keeps original rows from each CSV and populated Excel worksheet. Proposes a row concept, field meanings and possible accounting roles from headers and examples. A company can opt into reusing a reviewed layout. |
+| 2. Approve the graph | Shows source values, editable concepts, constraints and relationships. The owner approves the period graph before any new postings. A changed file meaning or graph requires another approval. |
+| 3. Validate business processes | Checks source cells against approved required fields, unique keys, numeric rules and declared document references. Built-in checks cover accounting and inventory exceptions. Findings identify evidence and distinguish unchecked items. |
+| 4. Issue statements and management reports | Builds journals from supported accounting events, then calculates income, trial balance and period movements. Each income line opens its contributing journals and original source rows. The seven-day outlook requires adequate coverage. |
+| 5. Ask about the books | Retrieves scoped figures, source meanings, findings and records. Compare two periods of the same company, inspect a journal or trace a reported figure to a worksheet. Supported questions work without an external model. |
 
-## How a file becomes a financial record
+### Reproduce a corrected interpretation
 
-1. The engine saves the source rows. It checks for a trusted company template or proposes an interpretation from headers and sample values. With no model key, precise local rules handle familiar layouts and unfamiliar inputs remain available for review.
-2. Each binding identifies an original column, its business meaning and an optional accounting role. A field can have meaning without affecting the ledger. For example, a cold-chain inspection score stays on an operational record.
-3. An unfamiliar proposal waits for approval. A reviewer can change the row entity, assign or remove accounting roles and inspect the source values. A pending upload preserves the previously issued statement.
-4. Approved bindings produce source-linked, versioned records. The deterministic posting rules handle supported sales, purchase and inventory events. Chart-of-accounts rows supply master data. A custom business concept is recorded without a journal.
-5. The pipeline validates and scores the records, generates journals and statements, and runs the existing SQ3 checks. Correcting an accepted binding rebuilds the period from its original rows. Moving a field from an operational attribute to a sales role can change reported revenue.
+Upload [the synthetic till export](sample_data/till_export_2026-01.csv) into an empty period. Choose sales, bind `FD0` to the transaction date, `M17` to sales and `C88` to cost. Approve the file meaning, then the graph. The income statement shows revenue of 1,200 and cost of 500. Open the file meaning again and move the sales role to `M42`, the amount realized after discounts. The previously issued statement stays at 1,200 while this correction awaits graph approval. Approve the revised graph to issue revenue of 840 and gross profit of 340. Open Revenue to inspect the contributing journal and original cell.
 
-A binding is specific to the file by default. An owner can opt into automatic reuse for the same company, source filename family, file format and ordered headers. Conflicting reviewed interpretations suspend automatic reuse for that layout.
+A custom operational concept, such as a cold-chain inspection, can retain all its attributes without creating a journal. Source rows remain available when a posting is missing. The application flags unsupported or incomplete financial inputs. A bank statement can supply operational evidence for reconciliation. It creates no additional cash postings on import. Supported sales debit Cash & Bank and supported purchases debit inventory and credit payables. Verifying settlement, opening balances or tax treatment requires additional evidence. Negative sales and purchase amounts remain available for review.
 
-For a worked example, upload [the synthetic till export](sample_data/till_export_2026-01.csv) to a fresh test company. Its five headers are internal codes. In this fixture, `FD0` is the transaction date, `M17` is the ticket's catalogue value, `M42` is the amount realized after discounts, `C88` is cost, and `Z09` is the shift code. Choose sales and assign `M42` to `sales_amount` and `C88` to `cost_amount`. The resulting revenue, cost and gross profit are 840, 500 and 340 in the company currency. The integration test also exercises a wrong initial binding and its correction.
+### Check a relationship across two files
+
+Bind the invoice and receiving files to separate row concepts. Add a relationship between them in the graph. In the invoice entity's constraints, specify the approved attribute names on each side of the join. For example, this rule compares the billed quantity with the received quantity for the same order and product.
+
+```json
+{
+  "references": [
+    {
+      "entity": "GoodsReceiptLine",
+      "on": {"order_ref": "order_no", "item": "item_code"},
+      "compare": {"quantity": "received_qty"}
+    }
+  ]
+}
+```
+
+Approve the graph and open Validation. The result distinguishes a verified comparison, a disagreement, a reference with no compared values, a missing source, and multiple possible matches. Unique matches retain evidence from both files. An invoice number or a graph line on its own does not establish receipt or settlement.
 
 ## Repository layout
 
@@ -112,30 +124,22 @@ For a worked example, upload [the synthetic till export](sample_data/till_export
 
 ## Run locally
 
-```bash
-pip install -r requirements.txt
-export ANTHROPIC_API_KEY=sk-ant-...        # SQ1, SQ3, SQ5 use Claude API
-export DATABASE_URL=sqlite:////tmp/sme.db
-uvicorn backend.main:app --reload
-# Open http://localhost:8000
+Use Python 3.11 or 3.12 in a virtual environment. To keep the local database in the project folder, copy `.env.example` to `.env` before starting. Install and launch from the repository root.
+
+```sh
+python -m pip install -r requirements.txt
+python -m uvicorn backend.main:app --reload
 ```
 
-`.env.example` has all supported variables. The app runs without an API key — SQ1/SQ3/SQ5 degrade gracefully (SQ3 still returns full deterministic rule results).
-
----
+Open http://localhost:8000. Setting `ANTHROPIC_API_KEY` enables model-assisted proposals, additional validation observations and chat intent selection. The source review, posting, reporting and supported financial questions work without it. Setting a private `SECRET_KEY` keeps login sessions valid across restarts.
 
 ## Try the flow
 
-1. Sign in and create a company + period.
-2. Drop the Excel files from `sample_data/` onto the dashboard.
-3. Open the ontology review and select a file under **File meanings**. Compare the proposed business fields with the source samples.
-4. Choose the accounting treatment, edit the bindings and approve the file. Choose **Operational record only** for a custom concept that should have no effect on the books.
-5. Inspect the resulting entity and its instance count. Use the authenticated records endpoint to inspect its original file, row reference and interpreted attributes.
-6. Open the **Validation** tab and trigger **Sequence 3** — the TFRS agent runs deterministic checks + LLM reasoning and surfaces findings grouped by severity (critical / warning / info). Acknowledge, dismiss, or mark each finding as fixed.
-7. Open **Financial Reports → Predictive Report**. Check the dates covered, inspect the journal evidence, and read the reason if the seven-day scenario is unavailable. This view uses the company currency and works without an AI key.
-8. Open the **Chat** tab to ask the AI questions about your books — every answer is grounded in your actual P&L, trial balance, and SQ3 findings.
-
----
+1. Sign in, create a company and select a reporting period. A named period keeps its chosen dates when you upload another file.
+2. Upload a CSV or workbook. Open each source under **File meanings**, inspect its rows and choose the accounting treatment. Use **Operational record only** for data with no ledger impact.
+3. Review the graph, including entity objectives, constraints and links. Approve the displayed revision to issue the period results. Uploads and staging edits preserve previously issued figures.
+4. Open **Validation** to investigate exceptions and their source cells. Review the income statement, trial balance and predictive report. Income lines and posted journals lead back to source evidence.
+5. Ask Chat where revenue came from. Select another period from the same company to compare issued figures.
 
 ## Key API endpoints
 
@@ -147,9 +151,9 @@ uvicorn backend.main:app --reload
 | `GET` | `/api/design/{period_id}` | Get the assembled graph + memory stats |
 | `PATCH` | `/api/design/entity/{design_id}` | Edit any field on an entity |
 | `POST` | `/api/design/{period_id}/relation` | Add a user-drawn relationship (SQ2) |
-| `POST` | `/api/design/{period_id}/approve` | Approve the descriptive diagram |
+| `POST` | `/api/design/{period_id}/approve` | Approve the reviewed graph signature and atomically issue the period |
 | `GET` | `/api/interpretations/{period_id}` | Read per-file proposals, revisions, available roles and source examples |
-| `PUT` | `/api/interpretations/files/{file_id}` | Approve a versioned file meaning, optionally enable template reuse and rebuild the period |
+| `PUT` | `/api/interpretations/files/{file_id}` | Approve a versioned file meaning, optionally enable template reuse and stage changes for graph approval |
 | `GET` | `/api/companies/{id}/ontology` | Read the ontology graph for a company |
 
 ### SQ3 — TFRS / IFRS for SMEs Validation Agent
@@ -182,14 +186,21 @@ Run `python -m unittest discover` to check the report against the bundled Januar
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/pipeline/{period_id}` | Run the full extract → journal → statements pipeline |
-| `GET` | `/api/statements/{period_id}` | Retrieve generated financial statements |
+| `POST` | `/api/pipeline/{period_id}` | Prepare source proposals or replay an already approved graph |
+| `GET` | `/api/statements/income/{period_id}` | Retrieve the issued income statement |
 
 ---
 
-## Roadmap
+## Source evidence and period selection
 
-- **SQ5 deep mode**: multi-turn agent reasoning, cross-period comparison, and drill-down into individual journal entries and SQ3 findings.
+| Route | Purpose |
+|---|---|
+| `GET/POST /api/companies/{company_id}/periods` | List or create a reporting period. Creation takes a label and ISO start and end dates. |
+| `POST /api/upload/auto` | Upload with company ID, optional period ID and file. A multi-sheet workbook returns a file ID for each populated sheet. |
+| `GET /api/statements/income/{period_id}/evidence/{key}` | Reconcile an issued line with its signed journal contributions. Supports limit and offset. |
+| `GET /api/reports/{period_id}/entries/{entry_id}` | Read a posted journal, its field bindings and original row. |
+| `GET /api/records/{period_id}/source/{raw_record_id}` | Read a stable source row, sheet, worksheet row and linked graph instances. |
 
-Full implementation report: [SME_Financial_AI_MVP_v2_Report.pdf](SME_Financial_AI_MVP_v2_Report.pdf)
-Architecture decision record: [ADR-001-architecture-hardening.md](ADR-001-architecture-hardening.md)
+Run `python -m unittest discover` for the integration and reconciliation suite. The January workbook tests compare daily posted movements to source values. The framework journey exercises approval, correction, validation, statement evidence and chat through the HTTP endpoints.
+
+[Original two-sequence implementation report](docs/MVP_v2_Report.pdf) · [Architecture decision record](docs/ADR-001-architecture-hardening.md)

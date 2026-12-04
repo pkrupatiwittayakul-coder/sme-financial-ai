@@ -8,25 +8,24 @@ import asyncio
 import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy import update
 from sqlalchemy.orm import Session
 from backend.database import (
     get_db, File as FileModel, FileInterpretation, FinancialStatement, StatementLine, RawRecord,
     BusinessRecord, ValidationResult, ImportanceScore,
-    JournalEntry, JournalLine,
-    Period, Entity,
+    JournalEntry,
+    Period, ReportingWindow,
 )
 from backend.services.record_extractor import InvalidMonetaryBinding, parse_posting_date
-from backend.services.file_interpretation import ensure_interpretation, trusted_template
+from backend.services.ontology_review import lock_period, review_state
+from backend.services.file_interpretation import ensure_interpretation, trusted_template, validate_source_values
 from backend.api.records import (ordered_raw_records, replace_business_records, replace_period_journals,
                                  require_owned_file, require_owned_period)
-from backend.api.statements import save_income_statement
+from backend.api.statements import _load_entries, save_income_statement
 from backend.services.validation_engine import validate_period_records, summarize_validations
 from backend.services.importance_scorer import score_all_records
 from backend.services.accounting_mapper import map_all_records
 from backend.services.statement_generator import generate_income_statement, generate_trial_balance
-from backend.services.entity_resolver import extract_entities_from_records
-from backend.services.entity_designer import design_from_file, design_from_interpretation
+from backend.services.entity_designer import design_from_file, trusted_file_design
 from backend.services.graph_assembler import persist_design
 from backend.services.validation_agent import run_validation_agent
 from backend.services.pipeline_progress import (
@@ -39,13 +38,21 @@ router = APIRouter()
 def _prepare_file(db, file):
     interpretation = db.get(FileInterpretation, file.id)
     if interpretation is not None:
+        # Old periods can contain an accepted interpretation with only a synthetic
+        # display node. Give it a persistent, editable node before asking for review.
+        from backend.database import EntityDesign
+        key = interpretation.payload["entity_key"]
+        if not db.query(EntityDesign.id).filter_by(period_id=file.period_id, entity_key=key).first():
+            from backend.services.entity_designer import design_from_interpretation
+            persist_design(db, file.period_id, design_from_interpretation(interpretation.payload, file.id),
+                           source="interpretation", file_id=file.id, replace=False)
         return interpretation, None
     sample = (db.query(RawRecord).filter_by(file_id=file.id)
               .order_by(RawRecord.row_number, RawRecord.id).limit(5).all())
     columns = list(sample[0].raw_data) if sample else []
     trusted = trusted_template(db, file, columns)
     if trusted:
-        design = design_from_interpretation(trusted, file.id)
+        design = trusted_file_design(db, file, columns, trusted)
     else:
         design = design_from_file(
             db=db, file_type=file.file_type or "unknown", columns=columns,
@@ -62,7 +69,9 @@ def pipeline_schema(file_id: int, db: Session = Depends(get_db)):
     file = db.get(FileModel, file_id)
     if file is None:
         raise HTTPException(404, "File not found")
+    lock_period(db, file.period_id)
     row, _ = _prepare_file(db, file)
+    db.commit()
     fields = row.payload["fields"]
     return {"file_id": file.id, "file_type": file.file_type, "status": row.status,
             "interpretation_version": row.version, "interpretation": row.payload,
@@ -75,52 +84,32 @@ def run_pipeline_internal(period_id: int, db: Session, *, uploaded_file_id: int 
     pp_reset(period_id)
     pp_update(period_id, stage="design", pct=2, message="Pipeline started")
 
-    # Initial proposal generation can require an external model. Complete it
-    # before holding the period's write lock; existing approved meanings are reused.
-    initial_files = db.query(FileModel).filter_by(period_id=period_id).order_by(FileModel.id).all()
-    sources = []
-    for file in initial_files:
-        _, source = _prepare_file(db, file)
-        if source:
-            sources.append(source)
-
-    # Serialize this rebuild with interpretation approvals on the same period.
-    # The write starts a real SQLite transaction before any nested savepoint.
-    db.execute(update(Period).where(Period.id == period_id).values(status=Period.status))
+    # All routes that change files or graph semantics use the same period lock.
+    lock_period(db, period_id)
     try:
         with Session(bind=db.connection(), join_transaction_mode="create_savepoint") as posting:
-            result = _run_approved_pipeline(period_id, posting, sources)
+            result = _run_approved_pipeline(period_id, posting, [])
             posting.commit()
         db.commit()
         return result
     except InvalidMonetaryBinding as exc:
         db.rollback()
         file = db.get(FileModel, exc.file_id)
-        message = f"{file.filename}: {exc}"
-        if uploaded_file_id == exc.file_id:
-            # Keep the original upload and let the user correct the proposed role.
-            # CAS prevents an older failed run from reverting a concurrent approval.
-            changed = db.execute(update(FileInterpretation).where(
-                FileInterpretation.file_id == exc.file_id, FileInterpretation.version == exc.version
-            ).values(status="proposed", version=exc.version + 1))
-            db.commit()
-            if changed.rowcount:
-                return _pending_result(db, period_id, [exc.file_id], message)
-        raise HTTPException(422, message) from exc
+        raise HTTPException(422, f"{file.filename}: {exc}") from exc
     except Exception:
         db.rollback()
         pp_update(period_id, status="error", message="Period rebuild failed; prior postings were retained.")
         raise
 
 
-def _pending_result(db, period_id, pending_file_ids, warning):
+def _pending_result(db, period_id, review, warning):
     retained = db.query(JournalEntry).filter_by(period_id=period_id).count()
     prior_statement = (db.query(FinancialStatement.id).filter_by(period_id=period_id, statement_type="income_statement")
                        .order_by(FinancialStatement.id.desc()).first())
-    pp_update(period_id, pct=100, status="completed", message="File interpretation needs review")
+    pp_update(period_id, pct=100, status="completed", message=warning)
     return {
         "period_id": period_id, "period_label": db.get(Period, period_id).label,
-        "status": "needs_interpretation", "pending_file_ids": pending_file_ids, "warning": warning,
+        "status": review["status"], "pending_file_ids": review["pending_file_ids"], "review": review, "warning": warning,
         "records_extracted": 0, "journal_entries": 0,
         "retained_journal_entries": retained, "retained_statement_id": prior_statement.id if prior_statement else None,
         "income_statement": None, "trial_balance": [], "pipeline_log": [],
@@ -143,15 +132,30 @@ def _run_approved_pipeline(period_id, db, sources):
     log = []
     pp_update(period_id, stage="design", pct=4, message="Checking file interpretations")
     interpretations = {}
+    warning = None
     for f in files:
         interpretation, source = _prepare_file(db, f)
         interpretations[f.id] = interpretation
         if source:
             sources.append(source)
-    pending = [f.id for f in files if interpretations[f.id].status != "approved"]
-    if pending:
-        return _pending_result(db, period_id, pending,
-                               "Review the proposed file meaning before this period can be rebuilt.")
+            # Familiar inputs and trusted templates still need a period graph approval.
+            # Catch malformed numeric bindings now so the reviewer can repair the file.
+            if interpretation.status == "approved":
+                try:
+                    validate_source_values(db, f, interpretation)
+                except InvalidMonetaryBinding as exc:
+                    interpretation.status = "proposed"
+                    interpretation.version += 1
+                    warning = f"{f.filename}: {exc}"
+    db.flush()
+    review = review_state(db, period_id)
+    if review["status"] != "approved":
+        if not warning and review["conflicts"]:
+            warning = " ".join(review["conflicts"])
+        if not warning:
+            warning = ("Review the source meanings and restore or rebind any rejected row entities."
+                       if review["pending_file_ids"] else "Review and approve the period ontology before posting.")
+        return _pending_result(db, period_id, review, warning)
 
     pp_update(period_id, stage="extract", pct=8, message=f"Interpreting {len(files)} file(s)")
     total_extracted = 0
@@ -188,7 +192,7 @@ def _run_approved_pipeline(period_id, db, sources):
             day = parse_posting_date(record.get("date"))
             if day is not None:
                 posting_days.append(day)
-    if posting_days:
+    if posting_days and db.get(ReportingWindow, period_id) is None:
         sd, ed = min(posting_days), max(posting_days)
         start_date, end_date = sd.isoformat(), ed.isoformat()
         if sd.year == ed.year and sd.month == ed.month:
@@ -247,18 +251,7 @@ def _run_approved_pipeline(period_id, db, sources):
 
     # Step 5: Generate statements
     pp_update(period_id, stage="generate", pct=82, message="Generating financial statements")
-    entries_for_stmt = []
-    for je in db.query(JournalEntry).filter(JournalEntry.period_id == period_id).all():
-        lines = db.query(JournalLine).filter(JournalLine.entry_id == je.id).all()
-        entries_for_stmt.append({
-            "id": je.id,
-            "source_record_id": je.source_record_id,
-            "date": je.date,
-            "description": je.description,
-            "lines": [{"account_code": l.account_code, "account_name": l.account_name,
-                       "debit": l.debit, "credit": l.credit} for l in lines],
-        })
-
+    entries_for_stmt = _load_entries(period_id, db) if journal_entries else []
     trial_balance = generate_trial_balance(entries_for_stmt)
     income_statement = None
     if journal_entries:
@@ -274,42 +267,21 @@ def _run_approved_pipeline(period_id, db, sources):
         log.append("No accounting events to post")
     pp_update(period_id, stage="generate", pct=92, message=log[-1])
 
-    # Step 6: Ontology instances (legacy entity_resolver — kept for backwards compat)
-    db.query(Entity).filter(Entity.period_id == period_id).delete()
-    db.commit()
-
-    entity_dicts = extract_entities_from_records(all_records, period_id)
-    for ed in entity_dicts:
-        db.add(Entity(
-            period_id=ed["period_id"],
-            entity_type=ed["entity_type"],
-            entity_name=ed["entity_name"],
-            attributes=ed["attributes"],
-        ))
-    db.commit()
-
-    entity_counts = {}
-    for ed in entity_dicts:
-        entity_counts[ed["entity_type"]] = entity_counts.get(ed["entity_type"], 0) + 1
-
-    log.append(f"Sequence 2: {len(entity_dicts)} instance entities resolved")
-    pp_update(period_id, stage="generate", pct=94,
-              message=f"Sequence 2 done - {len(entity_dicts)} instances resolved")
+    from backend.services.record_graph import rebuild_record_graph
+    entity_counts = rebuild_record_graph(db, period_id, all_records)
+    instance_count = sum(entity_counts.values())
+    log.append(f"Sequence 2: {instance_count} entity instances")
+    pp_update(period_id, stage="generate", pct=94, message=f"Linked {instance_count} entity instances")
 
     # -- Sequence 3: native validation agent (TFRS / IFRS for SMEs) --------
     pp_update(period_id, stage="validate", pct=95,
               message="Sequence 3 - validating against TFRS for SMEs")
-    sq3 = {}
-    try:
-        sq3 = run_validation_agent(db, period_id)
-        log.append(
-            f"Sequence 3: {sq3.get('findings_total', 0)} findings "
-            f"({sq3.get('rule_findings', 0)} rule, {sq3.get('agent_findings', 0)} agent) "
-            f"- verdict {sq3.get('summary', {}).get('verdict', 'n/a')}"
-        )
-    except Exception as exc:  # noqa: BLE001
-        log.append(f"Sequence 3 skipped: {exc}")
-        sq3 = {"error": str(exc)}
+    sq3 = run_validation_agent(db, period_id)
+    log.append(
+        f"Sequence 3: {sq3.get('findings_total', 0)} findings "
+        f"({sq3.get('rule_findings', 0)} rule, {sq3.get('agent_findings', 0)} agent) "
+        f"- verdict {sq3.get('summary', {}).get('verdict', 'n/a')}"
+    )
 
     pp_update(period_id, stage="validate", pct=100, status="completed",
               message=f"Pipeline complete - SQ3 verdict "
@@ -352,7 +324,7 @@ def run_pipeline(period_id: int, db: Session = Depends(get_db)):
     return run_pipeline_internal(period_id, db)
 
 
-@router.get("/{period_id}/progress")
+@router.get("/{period_id}/progress", dependencies=[Depends(require_owned_period)])
 async def pipeline_progress(period_id: int, request: Request):
     """Server-Sent Events stream of the pipeline's current stage / pct / log."""
     async def event_gen():

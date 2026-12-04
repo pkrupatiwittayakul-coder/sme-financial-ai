@@ -1,5 +1,6 @@
 """Score materiality, risk, and importance of business records."""
 from typing import List, Dict
+from collections import defaultdict
 
 
 def score_record(rec: Dict, validations: List[Dict]) -> Dict:
@@ -10,7 +11,7 @@ def score_record(rec: Dict, validations: List[Dict]) -> Dict:
     nd = rec.get("normalized_data", {})
     rtype = rec.get("record_type", "")
     rec_id = rec.get("id")
-    amount = rec.get("amount", 0)
+    amount = abs(rec.get("amount") or 0)
     reasons = []
     score = 0.0
 
@@ -67,4 +68,7 @@ def _score_to_level(score: float) -> str:
 def score_all_records(
     records: List[Dict], validations: List[Dict]
 ) -> List[Dict]:
-    return [score_record(r, validations) for r in records]
+    by_record = defaultdict(list)
+    for finding in validations:
+        by_record[finding.get("business_record_id")].append(finding)
+    return [score_record(r, by_record[r.get("id")]) for r in records]
