@@ -11,7 +11,7 @@ from collections import defaultdict
 from backend.database import (
     get_db, Company, Period, File as FileModel,
     Entity, BusinessRecord, ColumnMapping, JournalEntry,
-    EntityDesign, EntityRelationDesign,
+    EntityDesign, EntityRelationDesign, FileInterpretation,
 )
 from backend.services.auth_service import get_current_user
 from backend.services.graph_assembler import assemble_graph
@@ -74,7 +74,10 @@ def get_ontology(
     have_designs = db.query(EntityDesign).filter(
         EntityDesign.period_id == period_id
     ).count()
-    if have_designs:
+    has_meanings = (db.query(FileInterpretation.file_id)
+                    .join(FileModel, FileModel.id == FileInterpretation.file_id)
+                    .filter(FileModel.period_id == period_id).first())
+    if have_designs or has_meanings:
         graph = assemble_graph(db, period_id)
         return {
             "period": {
@@ -294,6 +297,14 @@ def confirm_ontology(
     if not company:
         raise HTTPException(403, "Not authorised for this period")
 
+    pending = (db.query(FileModel.id)
+               .outerjoin(FileInterpretation, FileInterpretation.file_id == FileModel.id)
+               .filter(FileModel.period_id == period_id,
+                       (FileInterpretation.file_id.is_(None)) | (FileInterpretation.status != "approved"))
+               .order_by(FileModel.id).all())
+    if pending:
+        raise HTTPException(409, {"message": "Review each file meaning before confirming this period.",
+                                  "pending_file_ids": [row.id for row in pending]})
     period.status = "confirmed"
     db.commit()
     journals = db.query(JournalEntry).filter(JournalEntry.period_id == period_id).count()
@@ -301,5 +312,5 @@ def confirm_ontology(
         "period_id": period_id,
         "status": period.status,
         "journals_posted": journals,
-        "message": "Ontology confirmed and journals locked.",
+        "message": "File meanings confirmed for this period.",
     }

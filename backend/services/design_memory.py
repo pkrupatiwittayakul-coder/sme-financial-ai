@@ -1,16 +1,4 @@
-"""
-Design Memory layer
-====================
-A small backend system that keeps the entity-design step accurate and cheap.
-
-For every uploaded file we compute a *fingerprint* of (file_type + sorted
-columns).  When the LLM returns a clean design and the user approves it,
-we persist the design under that fingerprint.  On the next upload that
-matches the fingerprint we return the cached design instantly — no API
-call, no drift, no hallucinated entity names.
-
-This is the "backend system to keep accuracy" referenced in the spec.
-"""
+"""Owner-scoped legacy memory of descriptive diagrams. Executable file meanings are stored separately."""
 from __future__ import annotations
 
 import hashlib
@@ -33,16 +21,9 @@ def lookup(
 ) -> Optional[Dict]:
     """Return cached design payload if a matching fingerprint exists."""
     fp = _fingerprint(file_type, columns)
-    q = db.query(DesignMemory).filter(DesignMemory.fingerprint == fp)
-    if user_id is not None:
-        # Prefer the user's own cache hits; fall back to global ones.
-        own = q.filter(DesignMemory.user_id == user_id).first()
-        if own:
-            own.hit_count = (own.hit_count or 0) + 1
-            own.last_used = datetime.utcnow()
-            db.commit()
-            return _decorate(own)
-    row = q.order_by(DesignMemory.hit_count.desc()).first()
+    if user_id is None:
+        return None
+    row = db.query(DesignMemory).filter_by(fingerprint=fp, user_id=user_id).first()
     if not row:
         return None
     row.hit_count = (row.hit_count or 0) + 1
@@ -89,10 +70,7 @@ def remember(
 
 
 def stats(db: Session, user_id: Optional[int] = None) -> Dict:
-    q = db.query(DesignMemory)
-    if user_id is not None:
-        q = q.filter(DesignMemory.user_id == user_id)
-    rows = q.all()
+    rows = db.query(DesignMemory).filter_by(user_id=user_id).all() if user_id is not None else []
     return {
         "entries": len(rows),
         "total_hits": sum((r.hit_count or 0) for r in rows),

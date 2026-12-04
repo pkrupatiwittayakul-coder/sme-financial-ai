@@ -19,7 +19,6 @@ Endpoints that drive the new two-sequence workflow:
 """
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 
@@ -29,31 +28,32 @@ from sqlalchemy.orm import Session
 
 from backend.database import (
     get_db, Period, Company, File as FileModel,
-    RawRecord, EntityDesign, EntityRelationDesign,
+    RawRecord, EntityDesign, EntityRelationDesign, FileInterpretation,
 )
+from backend.api.records import require_owned_period
+from backend.services.auth_service import get_current_user
+from backend.services.file_interpretation import ensure_interpretation, trusted_template
 from backend.services import design_memory
-from backend.services.entity_designer import design_from_file, merge_designs
+from backend.services.entity_designer import design_from_file, design_from_interpretation, merge_designs
 from backend.services.graph_assembler import persist_design, assemble_graph
 
 
 router = APIRouter()
 
 
-# ─── helpers ────────────────────────────────────────────────────────────────
-def _resolve_user_id(db: Session, period_id: int) -> Optional[int]:
-    """Best-effort owner lookup so memory is scoped per user."""
-    period = db.query(Period).get(period_id)
-    if not period:
-        return None
-    company = db.query(Company).get(period.company_id) if period.company_id else None
-    return company.user_id if company and company.user_id else None
-
-
-def _check_period(db: Session, period_id: int) -> Period:
-    period = db.query(Period).get(period_id)
-    if not period:
-        raise HTTPException(404, "Period not found")
-    return period
+def _diagram_with_file_meaning(design, meaning, file_id):
+    """A diagram refresh must represent the row meaning saved for this file."""
+    proposed = design["interpretation"]
+    if proposed == meaning:
+        return design
+    accepted = design_from_interpretation(meaning, file_id)
+    if (proposed["entity_key"], proposed["record_kind"]) != (meaning["entity_key"], meaning["record_kind"]):
+        # A graph for a different business event cannot supply relationships for this row.
+        return accepted
+    row = next(e for e in accepted["entities"] if e["entity_key"] == meaning["entity_key"])
+    entities = [{**e, "objective": row["objective"], "attributes": row["attributes"]}
+                if e["entity_key"] == meaning["entity_key"] else e for e in design["entities"]]
+    return {**design, "entities": entities}
 
 
 # ─── Sequence 1: run the LLM designer ───────────────────────────────────────
@@ -61,13 +61,13 @@ def _check_period(db: Session, period_id: int) -> Period:
 def run_design(
     period_id: int,
     db: Session = Depends(get_db),
+    period: Period = Depends(require_owned_period),
 ):
     """
     For every file in this period, run the entity-designer (with memory
     lookup) and persist the resulting EntityDesigns + relations.
     """
-    period = _check_period(db, period_id)
-    user_id = _resolve_user_id(db, period_id)
+    user_id = period.company.user_id
     files = db.query(FileModel).filter(FileModel.period_id == period_id).all()
     if not files:
         raise HTTPException(400, "No files in this period.  Upload first.")
@@ -78,26 +78,27 @@ def run_design(
     fallback_calls = 0
 
     for f in files:
-        sample_rows = db.query(RawRecord).filter(RawRecord.file_id == f.id).limit(5).all()
+        sample_rows = (db.query(RawRecord).filter(RawRecord.file_id == f.id)
+                       .order_by(RawRecord.row_number, RawRecord.id).limit(5).all())
         if not sample_rows:
             continue
         columns = list(sample_rows[0].raw_data.keys())
-        sample_dicts = [r.raw_data for r in sample_rows]
-        design = design_from_file(
-            db=db,
-            file_type=f.file_type or "unknown",
-            columns=columns,
-            sample_rows=sample_dicts,
-            user_id=user_id,
-            file_id=f.id,
-        )
-        if design.get("source") == "memory":
+        saved = trusted_template(db, f, columns)
+        if saved is not None:
+            design = design_from_interpretation(saved, f.id)
+        else:
+            design = design_from_file(
+                db=db, file_type=f.file_type or "unknown", columns=columns,
+                sample_rows=[row.raw_data for row in sample_rows], user_id=user_id, file_id=f.id,
+            )
+        if saved is not None:
             memory_hits += 1
         elif design.get("source") == "llm":
             llm_calls += 1
         else:
             fallback_calls += 1
-        per_file_designs.append(design)
+        meaning = ensure_interpretation(db, f, columns, design)
+        per_file_designs.append(_diagram_with_file_meaning(design, meaning.payload, f.id))
 
     if not per_file_designs:
         raise HTTPException(400, "No raw records to analyse.")
@@ -114,6 +115,7 @@ def run_design(
         "memory_hits": memory_hits,
         "llm_calls": llm_calls,
         "fallback_calls": fallback_calls,
+        "scope": "diagram",
         "entities_proposed": info["entities_persisted"],
         "relations_proposed": info["relations_persisted"],
         "design": assemble_graph(db, period_id),
@@ -125,10 +127,10 @@ def run_design(
 def get_design(
     period_id: int,
     db: Session = Depends(get_db),
+    period: Period = Depends(require_owned_period),
 ):
-    _check_period(db, period_id)
     graph = assemble_graph(db, period_id)
-    user_id = _resolve_user_id(db, period_id)
+    user_id = period.company.user_id
     return {
         "period_id": period_id,
         "graph": graph,
@@ -156,8 +158,10 @@ def patch_entity(
     design_id: int,
     patch: EntityPatch,
     db: Session = Depends(get_db),
+    user=Depends(get_current_user),
 ):
-    d = db.query(EntityDesign).get(design_id)
+    d = (db.query(EntityDesign).join(Period).join(Company)
+         .filter(EntityDesign.id == design_id, Company.user_id == user.id).one_or_none())
     if not d:
         raise HTTPException(404, "Entity design not found")
 
@@ -190,8 +194,8 @@ def add_relation(
     period_id: int,
     body: RelationCreate,
     db: Session = Depends(get_db),
+    period: Period = Depends(require_owned_period),
 ):
-    _check_period(db, period_id)
     keys = {
         e.entity_key for e in db.query(EntityDesign).filter(
             EntityDesign.period_id == period_id
@@ -218,8 +222,9 @@ def add_relation(
 
 
 @router.delete("/relation/{rel_id}")
-def delete_relation(rel_id: int, db: Session = Depends(get_db)):
-    r = db.query(EntityRelationDesign).get(rel_id)
+def delete_relation(rel_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    r = (db.query(EntityRelationDesign).join(Period).join(Company)
+         .filter(EntityRelationDesign.id == rel_id, Company.user_id == user.id).one_or_none())
     if not r:
         raise HTTPException(404, "Relation not found")
     db.delete(r)
@@ -232,13 +237,12 @@ def delete_relation(rel_id: int, db: Session = Depends(get_db)):
 def approve_design(
     period_id: int,
     db: Session = Depends(get_db),
+    period: Period = Depends(require_owned_period),
 ):
     """
-    Approve all entity designs for the period and write the resulting
-    payload to the Design Memory layer so future uploads hit cache.
+    Save the descriptive diagram. File interpretations have a separate review endpoint.
     """
-    _check_period(db, period_id)
-    user_id = _resolve_user_id(db, period_id)
+    user_id = period.company.user_id
     ents = db.query(EntityDesign).filter(EntityDesign.period_id == period_id).all()
     if not ents:
         raise HTTPException(400, "No entity designs to approve.")
@@ -251,26 +255,29 @@ def approve_design(
         EntityRelationDesign.period_id == period_id
     ).all()
     for r in rels:
-        if r.status != "user_added":
+        if r.status not in ("user_added", "rejected"):
             r.status = "approved"
     db.commit()
 
     # Persist per-file payloads to memory (group by source_file_id)
     by_file: Dict[Optional[int], Dict] = {}
     for e in ents:
+        if e.status == "rejected":
+            continue
         fid = e.source_file_id
         by_file.setdefault(fid, {"entities": [], "relations": []})
         by_file[fid]["entities"].append(_entity_to_dict(e))
-    # relations are period-wide; attach to each file's payload
-    rel_dicts = [_relation_to_dict(r) for r in rels]
-    for v in by_file.values():
-        v["relations"] = rel_dicts
+    # A diagram template contains only edges between this file's saved nodes.
+    for payload in by_file.values():
+        keys = {node["entity_key"] for node in payload["entities"]}
+        payload["relations"] = [_relation_to_dict(r) for r in rels
+                                if r.status != "rejected" and r.from_key in keys and r.to_key in keys]
 
     saved = 0
     for fid, payload in by_file.items():
         if fid is None:
             continue
-        f = db.query(FileModel).get(fid)
+        f = db.query(FileModel).filter_by(id=fid, period_id=period_id).one_or_none()
         if not f:
             continue
         sample = db.query(RawRecord).filter(RawRecord.file_id == fid).first()
@@ -286,10 +293,16 @@ def approve_design(
         )
         saved += 1
 
+    pending = (db.query(FileModel.id).outerjoin(FileInterpretation, FileInterpretation.file_id == FileModel.id)
+               .filter(FileModel.period_id == period_id,
+                       (FileInterpretation.status != "approved") | FileInterpretation.file_id.is_(None))
+               .order_by(FileModel.id))
     return {
         "period_id": period_id,
-        "entities_approved": len(ents),
-        "relations_approved": len(rels),
+        "scope": "diagram",
+        "pending_file_ids": [row.id for row in pending],
+        "entities_approved": sum(e.status in ("approved", "edited") for e in ents),
+        "relations_approved": sum(r.status in ("approved", "user_added") for r in rels),
         "memory_entries_saved": saved,
     }
 

@@ -30,7 +30,7 @@ from datetime import datetime
 from typing import List, Dict, Any, Optional
 
 import anthropic
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from backend.config import ANTHROPIC_API_KEY, LLM_MODEL
 from backend.database import (
@@ -117,9 +117,9 @@ def run_validation_agent(db: Session, period_id: int) -> Dict[str, Any]:
 
 # ── Context loader ──────────────────────────────────────────────────────────
 def _load_context(db: Session, period_id: int) -> Dict[str, Any]:
-    files = db.query(FileModel).filter(FileModel.period_id == period_id).all()
+    files = db.query(FileModel).options(joinedload(FileModel.interpretation)).filter(FileModel.period_id == period_id).all()
     file_ids = [f.id for f in files]
-    file_type = {f.id: f.file_type for f in files}
+    file_type = {f.id: f.effective_kind for f in files}
 
     records: List[Dict] = []
     if file_ids:
@@ -164,6 +164,11 @@ def _load_context(db: Session, period_id: int) -> Dict[str, Any]:
         "relations": relations,
         "statement_lines": stmt_lines,
         "file_types": set(file_type.values()),
+        "approved_row_meanings": [
+            {"file_id": f.id, "entity": f.interpretation.payload["entity_key"], "kind": f.effective_kind,
+             "fields": {b["source_column"]: b["role"] or b["attribute"] for b in f.interpretation.payload["fields"]}}
+            for f in files if f.interpretation and f.interpretation.status == "approved"
+        ],
     }
 
 
@@ -543,6 +548,7 @@ def _llm_agent_pass(ctx, rule_findings: List[Dict]) -> List[Dict]:
         "journal_entries": len(ctx["journals"]),
         "statement_lines": len(ctx["statement_lines"]),
         "file_types": sorted(ctx["file_types"]),
+        "approved_row_meanings": ctx["approved_row_meanings"],
     }
     rule_digest = [
         {"rule_code": f["rule_code"], "status": f["status"],

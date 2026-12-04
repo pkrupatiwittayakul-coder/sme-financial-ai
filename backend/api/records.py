@@ -3,17 +3,28 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from backend.database import (
-    get_db, File as FileModel, RawRecord, ColumnMapping,
-    BusinessRecord, Entity, ValidationResult, ImportanceScore,
-    JournalEntry, JournalLine
+    get_db, Company, Period, File as FileModel, RawRecord,
+    BusinessRecord, ValidationResult, ImportanceScore, JournalEntry, JournalLine,
 )
-from backend.services.record_extractor import extract_records
-from backend.services.entity_resolver import extract_entities_from_records
-from backend.services.validation_engine import validate_period_records, summarize_validations
-from backend.services.importance_scorer import score_all_records
-from backend.services.accounting_mapper import map_all_records
+from backend.services.auth_service import get_current_user
+from backend.services.record_extractor import extract_interpreted_records
 
 router = APIRouter()
+
+
+def require_owned_period(period_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    period = db.query(Period).join(Company).filter(Period.id == period_id, Company.user_id == user.id).first()
+    if period is None:
+        raise HTTPException(404, "Period not found")
+    return period
+
+
+def require_owned_file(file_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    file = (db.query(FileModel).join(Period).join(Company)
+            .filter(FileModel.id == file_id, Company.user_id == user.id).first())
+    if file is None:
+        raise HTTPException(404, "File not found")
+    return file
 
 
 def delete_journal_entries(db, condition):
@@ -39,23 +50,22 @@ def replace_period_journals(db: Session, period_id: int, entries):
     for header, entry in zip(headers, entries):
         for line in entry["lines"]:
             db.add(JournalLine(entry_id=header.id, **line))
-    db.commit()
+    db.flush()
 
 
 def ordered_raw_records(db: Session, file_id: int):
     return db.query(RawRecord).filter_by(file_id=file_id).order_by(RawRecord.row_number, RawRecord.id).all()
 
 
-def replace_business_records(db: Session, file: FileModel, mappings, raw_records) -> int:
+def replace_business_records(db: Session, file: FileModel, interpretation, raw_records) -> int:
     rows = [r.raw_data for r in raw_records]
-    mapping_dicts = [{"raw_column": m.raw_column, "standard_field": m.standard_field} for m in mappings]
-    extracted = extract_records(file.file_type, rows, mapping_dicts, file.id)
+    extracted = extract_interpreted_records(interpretation.payload, rows, file.id, interpretation.version)
 
     # Remove dependent lines before old entry IDs can be reused on a rerun.
     old_ids = select(BusinessRecord.id).where(BusinessRecord.file_id == file.id)
     db.query(ValidationResult).filter(ValidationResult.business_record_id.in_(old_ids)).delete(synchronize_session=False)
     db.query(ImportanceScore).filter(
-        ImportanceScore.object_type.in_(["SalesTransaction", "SupplierInvoice", "InventoryMovement", "ChartOfAccount"]),
+        ImportanceScore.object_type.in_(["SalesTransaction", "SupplierInvoice", "InventoryMovement", "ChartOfAccount", "OntologyRecord"]),
         ImportanceScore.object_id.in_(old_ids),
     ).delete(synchronize_session=False)
     delete_journal_entries(db, JournalEntry.source_record_id.in_(old_ids))
@@ -70,119 +80,62 @@ def replace_business_records(db: Session, file: FileModel, mappings, raw_records
             amount=record["amount"],
             normalized_data=record["normalized_data"],
         ))
-    db.commit()
+    db.flush()
     return len(extracted)
 
 
-@router.post("/extract/{file_id}")
+def _process_reviewed_period(db, period_id):
+    # Both explicit routes use the same source interpretation and posting path as uploads.
+    from backend.api.pipeline import run_pipeline_internal
+
+    result = run_pipeline_internal(period_id, db)
+    if result.get("status") == "needs_interpretation":
+        raise HTTPException(409, {"message": result["warning"], "pending_file_ids": result["pending_file_ids"]})
+    return result
+
+
+@router.post("/extract/{file_id}", dependencies=[Depends(require_owned_file)])
 def extract_business_records(file_id: int, db: Session = Depends(get_db)):
-    """Convert raw rows to business records using approved mappings."""
-    f = db.query(FileModel).get(file_id)
-    if not f:
+    file = db.get(FileModel, file_id)
+    if file is None:
         raise HTTPException(404, "File not found")
-
-    mappings = db.query(ColumnMapping).filter(
-        ColumnMapping.file_id == file_id,
-        ColumnMapping.approved >= 0,
-    ).all()
-    if not mappings:
-        raise HTTPException(400, "No approved mappings. Run /schema/suggest and /schema/confirm first.")
-
-    record_count = replace_business_records(db, f, mappings, ordered_raw_records(db, file_id))
-    return {
-        "file_id": file_id,
-        "file_type": f.file_type,
-        "records_extracted": record_count,
-    }
+    _process_reviewed_period(db, file.period_id)
+    return {"file_id": file_id, "file_type": file.file_type,
+            "records_extracted": db.query(BusinessRecord).filter_by(file_id=file_id).count()}
 
 
-@router.post("/process/{period_id}")
+@router.post("/process/{period_id}", dependencies=[Depends(require_owned_period)])
 def full_process_period(period_id: int, db: Session = Depends(get_db)):
-    """
-    Run the full pipeline for a period:
-    validate -> score -> map to journals.
-    """
-    files = db.query(FileModel).filter(FileModel.period_id == period_id).all()
-    all_records = []
-    for f in files:
-        recs = db.query(BusinessRecord).filter(BusinessRecord.file_id == f.id).all()
-        for r in recs:
-            all_records.append({
-                "id": r.id, "file_id": r.file_id,
-                "record_type": r.record_type, "date": r.date,
-                "amount": r.amount, "normalized_data": r.normalized_data,
-            })
-
-    if not all_records:
-        return {"error": "No business records found. Extract records first."}
-
-    # Group records by file type for validation
-    file_type_map = {f.id: f.file_type for f in files}
-
-    # Clear old validation results and scores
-    db.query(ValidationResult).filter(ValidationResult.period_id == period_id).delete()
-    db.query(ImportanceScore).filter(
-        ImportanceScore.object_id.in_([r["id"] for r in all_records])
-    ).delete(synchronize_session=False)
-    db.commit()
-
-    # Validate
-    all_validations = validate_period_records(all_records, file_type_map, period_id)
-
-    for v in all_validations:
-        db.add(ValidationResult(
-            period_id=v["period_id"],
-            business_record_id=v.get("business_record_id"),
-            validation_type=v["validation_type"],
-            status=v["status"],
-            severity=v["severity"],
-            message=v["message"],
-        ))
-    db.commit()
-
-    # Importance scoring
-    scores = score_all_records(all_records, all_validations)
-    for s in scores:
-        db.add(ImportanceScore(
-            object_type=s["object_type"],
-            object_id=s["object_id"],
-            total_score=s["total_score"],
-            level=s["level"],
-            reason=s["reason"],
-        ))
-    db.commit()
-
-    # Journal entries
-    journal_entries = map_all_records(all_records, period_id)
-    replace_period_journals(db, period_id, journal_entries)
-
-    val_summary = summarize_validations(all_validations)
-
+    result = _process_reviewed_period(db, period_id)
     return {
         "period_id": period_id,
-        "records_processed": len(all_records),
-        "journal_entries_created": len(journal_entries),
-        "validation_summary": val_summary,
-        "importance_scores_created": len(scores),
+        "records_processed": result.get("records_extracted", 0),
+        "journal_entries_created": result.get("journal_entries", 0),
+        "validation_summary": result.get("validation_summary", {}),
+        "importance_scores_created": result.get("records_extracted", 0),
     }
 
 
-@router.get("/list/{period_id}")
+@router.get("/list/{period_id}", dependencies=[Depends(require_owned_period)])
 def list_records(period_id: int, record_type: str = None, db: Session = Depends(get_db)):
     files = db.query(FileModel).filter(FileModel.period_id == period_id).all()
     file_ids = [f.id for f in files]
-    q = db.query(BusinessRecord).filter(BusinessRecord.file_id.in_(file_ids))
+    q = (db.query(BusinessRecord, RawRecord.row_number)
+         .outerjoin(RawRecord, (BusinessRecord.raw_record_id == RawRecord.id)
+                    & (BusinessRecord.file_id == RawRecord.file_id))
+         .filter(BusinessRecord.file_id.in_(file_ids)))
     if record_type:
         q = q.filter(BusinessRecord.record_type == record_type)
-    recs = q.limit(200).all()
+    recs = q.order_by(BusinessRecord.file_id, BusinessRecord.id).limit(200).all()
     return [
-        {"id": r.id, "record_type": r.record_type, "date": r.date,
+        {"id": r.id, "record_type": r.record_type, "date": r.date, "file_id": r.file_id,
+         "raw_record_id": r.raw_record_id, "source_row": row_number + 1 if row_number is not None else None,
          "amount": r.amount, "data": r.normalized_data}
-        for r in recs
+        for r, row_number in recs
     ]
 
 
-@router.get("/validations/{period_id}")
+@router.get("/validations/{period_id}", dependencies=[Depends(require_owned_period)])
 def get_validations(period_id: int, status: str = None, db: Session = Depends(get_db)):
     q = db.query(ValidationResult).filter(ValidationResult.period_id == period_id)
     if status:

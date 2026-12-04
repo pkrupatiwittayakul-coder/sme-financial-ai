@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, Column, Integer, String, Float, Text, DateTime, ForeignKey, JSON
+from sqlalchemy import create_engine, Boolean, Column, Integer, String, Float, Text, DateTime, ForeignKey, JSON
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
 from datetime import datetime
@@ -75,6 +75,16 @@ class File(Base):
     period = relationship("Period", back_populates="files")
     raw_records = relationship("RawRecord", back_populates="file")
     column_mappings = relationship("ColumnMapping", back_populates="file")
+    interpretation = relationship("FileInterpretation", uselist=False, viewonly=True)
+
+    @property
+    def effective_kind(self):
+        """Use the reviewed row meaning, preserving pre-ontology file metadata."""
+        if self.interpretation is None:
+            return self.file_type
+        if self.interpretation.status == "approved":
+            return self.interpretation.payload["record_kind"]
+        return "unknown"
 
 
 class ColumnMapping(Base):
@@ -86,6 +96,25 @@ class ColumnMapping(Base):
     confidence = Column(Float, default=0.0)
     approved = Column(Integer, default=0)
     file = relationship("File", back_populates="column_mappings")
+
+
+class FileInterpretation(Base):
+    __tablename__ = "file_interpretations"
+    file_id = Column(Integer, ForeignKey("files.id"), primary_key=True)
+    signature = Column(String(64), nullable=False, index=True)
+    payload = Column(JSON, nullable=False)
+    status = Column(String, nullable=False)
+    source = Column(String, nullable=False)
+    version = Column(Integer, nullable=False, default=1)
+
+
+class InterpretationTemplate(Base):
+    __tablename__ = "interpretation_templates"
+    company_id = Column(Integer, ForeignKey("companies.id"), primary_key=True)
+    signature = Column(String(64), primary_key=True)
+    payload = Column(JSON, nullable=False)
+    conflicted = Column(Boolean, nullable=False, default=False)
+    auto_apply = Column(Boolean, nullable=False, default=False)
 
 
 class RawRecord(Base):

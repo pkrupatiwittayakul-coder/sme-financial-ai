@@ -1,6 +1,6 @@
 """
 Pipeline convenience endpoints.
-POST /api/pipeline/schema/{file_id}      — suggest + auto-confirm schema
+POST /api/pipeline/schema/{file_id}      — retrieve the file interpretation and its review status
 POST /api/pipeline/{period_id}           — full pipeline (also callable internally)
 GET  /api/pipeline/{period_id}/progress  — SSE stream of stage events
 """
@@ -8,23 +8,25 @@ import asyncio
 import json
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 from backend.database import (
-    get_db, File as FileModel, RawRecord, ColumnMapping,
+    get_db, File as FileModel, FileInterpretation, FinancialStatement, StatementLine, RawRecord,
     BusinessRecord, ValidationResult, ImportanceScore,
     JournalEntry, JournalLine,
-    Period, Entity, Relationship, Company,
+    Period, Entity,
 )
-from backend.services.record_extractor import parse_posting_date
-from backend.services.schema_mapper import map_columns_rule_based, map_columns_with_llm, merge_mappings
-from backend.api.records import ordered_raw_records, replace_business_records, replace_period_journals
+from backend.services.record_extractor import InvalidMonetaryBinding, parse_posting_date
+from backend.services.file_interpretation import ensure_interpretation, trusted_template
+from backend.api.records import (ordered_raw_records, replace_business_records, replace_period_journals,
+                                 require_owned_file, require_owned_period)
 from backend.api.statements import save_income_statement
 from backend.services.validation_engine import validate_period_records, summarize_validations
 from backend.services.importance_scorer import score_all_records
 from backend.services.accounting_mapper import map_all_records
 from backend.services.statement_generator import generate_income_statement, generate_trial_balance
-from backend.services.entity_resolver import extract_entities_from_records, normalize_name
-from backend.services.entity_designer import design_from_file, merge_designs
+from backend.services.entity_resolver import extract_entities_from_records
+from backend.services.entity_designer import design_from_file, design_from_interpretation
 from backend.services.graph_assembler import persist_design
 from backend.services.validation_agent import run_validation_agent
 from backend.services.pipeline_progress import (
@@ -34,55 +36,99 @@ from backend.services.pipeline_progress import (
 router = APIRouter()
 
 
-@router.post("/schema/{file_id}")
+def _prepare_file(db, file):
+    interpretation = db.get(FileInterpretation, file.id)
+    if interpretation is not None:
+        return interpretation, None
+    sample = (db.query(RawRecord).filter_by(file_id=file.id)
+              .order_by(RawRecord.row_number, RawRecord.id).limit(5).all())
+    columns = list(sample[0].raw_data) if sample else []
+    trusted = trusted_template(db, file, columns)
+    if trusted:
+        design = design_from_interpretation(trusted, file.id)
+    else:
+        design = design_from_file(
+            db=db, file_type=file.file_type or "unknown", columns=columns,
+            sample_rows=[r.raw_data for r in sample], user_id=file.period.company.user_id, file_id=file.id,
+        )
+    interpretation = ensure_interpretation(db, file, columns, design)
+    persist_design(db, file.period_id, design, source=design.get("source", "fallback"),
+                   file_id=file.id, replace=False)
+    return interpretation, design.get("source", "fallback")
+
+
+@router.post("/schema/{file_id}", dependencies=[Depends(require_owned_file)])
 def pipeline_schema(file_id: int, db: Session = Depends(get_db)):
-    f = db.query(FileModel).get(file_id)
-    if not f:
+    file = db.get(FileModel, file_id)
+    if file is None:
         raise HTTPException(404, "File not found")
-
-    sample = db.query(RawRecord).filter(RawRecord.file_id == file_id).limit(5).all()
-    if not sample:
-        raise HTTPException(400, "No raw records found. Upload file first.")
-
-    columns = list(sample[0].raw_data.keys())
-    sample_rows = [r.raw_data for r in sample]
-
-    rule_mappings = map_columns_rule_based(f.file_type, columns)
-    low_conf_cols = [m["raw_column"] for m in rule_mappings if m["confidence"] < 0.70]
-    llm_mappings = []
-    if low_conf_cols:
-        try:
-            llm_mappings = map_columns_with_llm(f.file_type, low_conf_cols, sample_rows)
-        except Exception:
-            pass
-
-    final = merge_mappings(rule_mappings, llm_mappings)
-    db.query(ColumnMapping).filter(ColumnMapping.file_id == file_id).delete()
-    for m in final:
-        db.add(ColumnMapping(
-            file_id=file_id,
-            raw_column=m["raw_column"],
-            standard_field=m["standard_field"],
-            confidence=m["confidence"],
-            approved=1,
-        ))
-    db.commit()
-
-    return {
-        "file_id": file_id,
-        "file_type": f.file_type,
-        "mappings_confirmed": len(final),
-        "llm_cols_resolved": len(llm_mappings),
-    }
+    row, _ = _prepare_file(db, file)
+    fields = row.payload["fields"]
+    return {"file_id": file.id, "file_type": file.file_type, "status": row.status,
+            "interpretation_version": row.version, "interpretation": row.payload,
+            "mappings_confirmed": sum(bool(f.get("role")) for f in fields) if row.status == "approved" else 0}
 
 
-def run_pipeline_internal(period_id: int, db: Session) -> dict:
+def run_pipeline_internal(period_id: int, db: Session, *, uploaded_file_id: int = None) -> dict:
     """Full pipeline. Sequence 1 (LLM design) -> Sequence 2 (graph) ->
     extract -> validate -> journal -> statements."""
     pp_reset(period_id)
     pp_update(period_id, stage="design", pct=2, message="Pipeline started")
 
-    files = db.query(FileModel).filter(FileModel.period_id == period_id).all()
+    # Initial proposal generation can require an external model. Complete it
+    # before holding the period's write lock; existing approved meanings are reused.
+    initial_files = db.query(FileModel).filter_by(period_id=period_id).order_by(FileModel.id).all()
+    sources = []
+    for file in initial_files:
+        _, source = _prepare_file(db, file)
+        if source:
+            sources.append(source)
+
+    # Serialize this rebuild with interpretation approvals on the same period.
+    # The write starts a real SQLite transaction before any nested savepoint.
+    db.execute(update(Period).where(Period.id == period_id).values(status=Period.status))
+    try:
+        with Session(bind=db.connection(), join_transaction_mode="create_savepoint") as posting:
+            result = _run_approved_pipeline(period_id, posting, sources)
+            posting.commit()
+        db.commit()
+        return result
+    except InvalidMonetaryBinding as exc:
+        db.rollback()
+        file = db.get(FileModel, exc.file_id)
+        message = f"{file.filename}: {exc}"
+        if uploaded_file_id == exc.file_id:
+            # Keep the original upload and let the user correct the proposed role.
+            # CAS prevents an older failed run from reverting a concurrent approval.
+            changed = db.execute(update(FileInterpretation).where(
+                FileInterpretation.file_id == exc.file_id, FileInterpretation.version == exc.version
+            ).values(status="proposed", version=exc.version + 1))
+            db.commit()
+            if changed.rowcount:
+                return _pending_result(db, period_id, [exc.file_id], message)
+        raise HTTPException(422, message) from exc
+    except Exception:
+        db.rollback()
+        pp_update(period_id, status="error", message="Period rebuild failed; prior postings were retained.")
+        raise
+
+
+def _pending_result(db, period_id, pending_file_ids, warning):
+    retained = db.query(JournalEntry).filter_by(period_id=period_id).count()
+    prior_statement = (db.query(FinancialStatement.id).filter_by(period_id=period_id, statement_type="income_statement")
+                       .order_by(FinancialStatement.id.desc()).first())
+    pp_update(period_id, pct=100, status="completed", message="File interpretation needs review")
+    return {
+        "period_id": period_id, "period_label": db.get(Period, period_id).label,
+        "status": "needs_interpretation", "pending_file_ids": pending_file_ids, "warning": warning,
+        "records_extracted": 0, "journal_entries": 0,
+        "retained_journal_entries": retained, "retained_statement_id": prior_statement.id if prior_statement else None,
+        "income_statement": None, "trial_balance": [], "pipeline_log": [],
+    }
+
+
+def _run_approved_pipeline(period_id, db, sources):
+    files = db.query(FileModel).filter_by(period_id=period_id).order_by(FileModel.id).all()
     if not files:
         pp_update(period_id, pct=100, status="error", message="No files for this period")
         return {
@@ -95,91 +141,27 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
         }
 
     log = []
-    # Sequence 1: LLM-driven entity design
-    pp_update(period_id, stage="design", pct=4,
-              message="Sequence 1 - designing entities with LLM")
-    period_obj = db.query(Period).get(period_id)
-    company = db.query(Company).get(period_obj.company_id) if period_obj else None
-    user_id = company.user_id if company and company.user_id else None
-
-    per_file_designs = []
-    mem_hits = llm_calls = fallback_calls = 0
+    pp_update(period_id, stage="design", pct=4, message="Checking file interpretations")
+    interpretations = {}
     for f in files:
-        sample_rows = db.query(RawRecord).filter(RawRecord.file_id == f.id).limit(5).all()
-        if not sample_rows:
-            continue
-        cols = list(sample_rows[0].raw_data.keys())
-        sample_dicts = [r.raw_data for r in sample_rows]
-        design = design_from_file(
-            db=db, file_type=f.file_type or "unknown",
-            columns=cols, sample_rows=sample_dicts,
-            user_id=user_id, file_id=f.id,
-        )
-        src = design.get("source", "fallback")
-        if src == "memory":
-            mem_hits += 1
-        elif src == "llm":
-            llm_calls += 1
-        else:
-            fallback_calls += 1
-        per_file_designs.append(design)
+        interpretation, source = _prepare_file(db, f)
+        interpretations[f.id] = interpretation
+        if source:
+            sources.append(source)
+    pending = [f.id for f in files if interpretations[f.id].status != "approved"]
+    if pending:
+        return _pending_result(db, period_id, pending,
+                               "Review the proposed file meaning before this period can be rebuilt.")
 
-    if per_file_designs:
-        combined = merge_designs(per_file_designs)
-        info = persist_design(
-            db, period_id, combined,
-            source="llm" if llm_calls else ("memory" if mem_hits else "fallback"),
-        )
-        log.append(
-            f"Sequence 1: {info['entities_persisted']} entities, "
-            f"{info['relations_persisted']} relations "
-            f"(memory hits={mem_hits}, llm={llm_calls}, fallback={fallback_calls})"
-        )
-        pp_update(period_id, stage="design", pct=7,
-                  message=f"Sequence 1 done - {info['entities_persisted']} entities proposed")
-
-    pp_update(period_id, stage="extract", pct=8, message=f"Found {len(files)} file(s)")
-
-    # Step 1: Extract business records
+    pp_update(period_id, stage="extract", pct=8, message=f"Interpreting {len(files)} file(s)")
     total_extracted = 0
-    for f in files:
-        mappings = db.query(ColumnMapping).filter(
-            ColumnMapping.file_id == f.id,
-            ColumnMapping.approved >= 0,
-        ).all()
-        if not mappings:
-            raw_sample = db.query(RawRecord).filter(RawRecord.file_id == f.id).limit(3).all()
-            if raw_sample:
-                cols = list(raw_sample[0].raw_data.keys())
-                rule_maps = map_columns_rule_based(f.file_type, cols)
-                db.query(ColumnMapping).filter(ColumnMapping.file_id == f.id).delete()
-                for m in rule_maps:
-                    db.add(ColumnMapping(
-                        file_id=f.id,
-                        raw_column=m["raw_column"],
-                        standard_field=m["standard_field"],
-                        confidence=m["confidence"],
-                        approved=1,
-                    ))
-                db.commit()
-                mappings = db.query(ColumnMapping).filter(
-                    ColumnMapping.file_id == f.id,
-                    ColumnMapping.approved >= 0,
-                ).all()
-
-        raw_records = ordered_raw_records(db, f.id)
-        if not mappings or not raw_records:
-            log.append(f"Skipped {f.filename}: no raw records or mappings")
-            continue
-
-        record_count = replace_business_records(db, f, mappings, raw_records)
-        total_extracted += record_count
-        log.append(f"Extracted {record_count} records from {f.filename}")
-        pp_update(
-            period_id, stage="extract",
-            pct=min(8 + int(27 * (files.index(f) + 1) / max(1, len(files))), 34),
-            message=f"Extracted {record_count} records from {f.filename}",
-        )
+    for index, file in enumerate(files, 1):
+        raw_records = ordered_raw_records(db, file.id)
+        count = replace_business_records(db, file, interpretations[file.id], raw_records)
+        total_extracted += count
+        log.append(f"Extracted {count} records from {file.filename}")
+        pp_update(period_id, stage="extract", pct=8 + int(26 * index / len(files)),
+                  message=f"Extracted {count} records from file {index} of {len(files)}")
 
     # Step 2: Collect all records
     all_records = []
@@ -192,23 +174,11 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
                 "amount": r.amount, "normalized_data": r.normalized_data,
             })
 
-    if not all_records:
-        pp_update(period_id, pct=100, status="error",
-                  message="No business records could be extracted")
-        return {
-            "period_id": period_id,
-            "pipeline_log": log,
-            "warning": "No business records could be extracted. Check your file columns.",
-            "journal_entries": 0,
-            "income_statement": None,
-            "trial_balance": [],
-        }
-
     pp_update(period_id, stage="validate", pct=38,
               message=f"Validating {len(all_records)} records")
 
     # Step 3: Auto-detect date range -> update period
-    period = db.query(Period).get(period_id)
+    period = db.get(Period, period_id)
     period_label = period.label if period else str(period_id)
     detected_label = period_label
 
@@ -232,15 +202,15 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
             period.label = detected_label
             period.start_date = start_date
             period.end_date = end_date
-            db.commit()
+            db.flush()
 
         log.append(f"Period detected: {detected_label} ({start_date} -> {end_date})")
 
     # Step 4: Validate + score + journal entries
-    file_type_map = {f.id: f.file_type for f in files}
+    file_type_map = {fid: row.payload["record_kind"] for fid, row in interpretations.items()}
 
     db.query(ValidationResult).filter(ValidationResult.period_id == period_id).delete()
-    db.commit()
+    db.flush()
 
     all_validations = validate_period_records(all_records, file_type_map, period_id)
 
@@ -253,7 +223,7 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
             severity=v["severity"],
             message=v["message"],
         ))
-    db.commit()
+    db.flush()
     pp_update(period_id, stage="validate", pct=52,
               message=f"{len(all_validations)} validation results")
 
@@ -266,7 +236,7 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
             level=s["level"],
             reason=s["reason"],
         ))
-    db.commit()
+    db.flush()
 
     pp_update(period_id, stage="map", pct=60, message="Mapping records to journal entries")
     journal_entries = map_all_records(all_records, period_id)
@@ -290,11 +260,19 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
         })
 
     trial_balance = generate_trial_balance(entries_for_stmt)
-    income_statement = generate_income_statement(entries_for_stmt, detected_label)
-
-    save_income_statement(db, period_id, income_statement["lines"])
-    log.append("Income statement generated")
-    pp_update(period_id, stage="generate", pct=92, message="Income statement generated")
+    income_statement = None
+    if journal_entries:
+        income_statement = generate_income_statement(entries_for_stmt, detected_label)
+        save_income_statement(db, period_id, income_statement["lines"])
+        log.append("Income statement generated")
+    else:
+        # A revision can legitimately reinterpret every row as non-accounting data.
+        old = db.query(FinancialStatement.id).filter_by(period_id=period_id, statement_type="income_statement")
+        db.query(StatementLine).filter(StatementLine.statement_id.in_(old)).delete(synchronize_session=False)
+        db.query(FinancialStatement).filter_by(period_id=period_id, statement_type="income_statement").delete()
+        db.commit()
+        log.append("No accounting events to post")
+    pp_update(period_id, stage="generate", pct=92, message=log[-1])
 
     # Step 6: Ontology instances (legacy entity_resolver — kept for backwards compat)
     db.query(Entity).filter(Entity.period_id == period_id).delete()
@@ -341,6 +319,7 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
 
     result = {
         "period_id": period_id,
+        "status": "completed",
         "period_label": detected_label,
         "pipeline_log": log,
         "records_extracted": total_extracted,
@@ -350,9 +329,9 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
         "trial_balance": trial_balance,
         "entity_counts": entity_counts,
         "design_summary": {
-            "memory_hits": mem_hits,
-            "llm_calls": llm_calls,
-            "fallback_calls": fallback_calls,
+            "memory_hits": sources.count("company_template"),
+            "llm_calls": sources.count("llm"),
+            "fallback_calls": sources.count("fallback"),
         },
         "validation_agent": {
             "findings_total": sq3.get("findings_total", 0),
@@ -362,11 +341,10 @@ def run_pipeline_internal(period_id: int, db: Session) -> dict:
             "standard": sq3.get("standard", "TFRS for SMEs"),
         },
     }
-    pp_update(period_id, result=result)
     return result
 
 
-@router.post("/{period_id}")
+@router.post("/{period_id}", dependencies=[Depends(require_owned_period)])
 def run_pipeline(period_id: int, db: Session = Depends(get_db)):
     files = db.query(FileModel).filter(FileModel.period_id == period_id).all()
     if not files:

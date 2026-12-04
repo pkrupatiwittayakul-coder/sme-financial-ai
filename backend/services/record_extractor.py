@@ -1,6 +1,8 @@
 """Convert raw rows into structured BusinessRecord objects."""
 from typing import List, Dict, Any, Optional
 from datetime import date, datetime
+from math import isfinite
+import re
 
 from backend.services.schema_mapper import resolve_extraction_mapping
 
@@ -182,15 +184,70 @@ def extract_records(
 ) -> List[Dict]:
     """Dispatch to the correct extractor based on file type."""
     mapping = resolve_extraction_mapping(file_type, approved_mappings)
-    if file_type == "sales":
-        return extract_sales_records(rows, mapping, file_id)
-    elif file_type == "purchase":
-        return extract_purchase_records(rows, mapping, file_id)
-    elif file_type == "inventory":
-        return extract_inventory_records(rows, mapping, file_id)
-    elif file_type == "coa":
-        return extract_coa_records(rows, mapping, file_id)
-    return []
+    return _extract_accounting_rows(file_type, rows, mapping, file_id)
+
+
+def _extract_accounting_rows(kind, rows, mapping, file_id):
+    extractors = {
+        "sales": extract_sales_records,
+        "purchase": extract_purchase_records,
+        "inventory": extract_inventory_records,
+        "coa": extract_coa_records,
+    }
+    extractor = extractors.get(kind)
+    return extractor(rows, mapping, file_id) if extractor else []
+
+
+class InvalidMonetaryBinding(ValueError):
+    def __init__(self, file_id, version, source_row, column, role):
+        self.file_id = file_id
+        self.version = version
+        super().__init__(f"Imported data row {source_row}, column {column!r}, is not a finite numeric "
+                         f"value for {role!r}. Review the column binding or correct the source data.")
+
+
+_MONETARY_ROLES = {"sales_amount", "cost_amount", "total_amount", "unit_cost", "unit_price",
+                   "vat", "vat_amount", "discount"}
+_THOUSANDS = re.compile(r"^[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?$")
+
+
+def _check_monetary_bindings(rows, roles, file_id, version):
+    monetary = [(column, role) for column, role in roles.items() if role in _MONETARY_ROLES]
+    for index, row in enumerate(rows, start=1):
+        for column, role in monetary:
+            value = row.get(column)
+            if value is None or isinstance(value, str) and not value.strip():
+                continue
+            text = str(value).strip()
+            if ("," in text and not _THOUSANDS.fullmatch(text)) or not isfinite(safe_float(value, float("nan"))):
+                raise InvalidMonetaryBinding(file_id, version, index, column, role)
+
+
+def extract_interpreted_records(interpretation, rows, file_id, version):
+    """Apply the reviewed source-to-attribute bindings before accounting rules."""
+    kind = interpretation["record_kind"]
+    fields = interpretation["fields"]
+    if kind == "custom":
+        records = [
+            {"row_number": i, "file_id": file_id, "record_type": "OntologyRecord",
+             "date": None, "amount": 0.0, "normalized_data": {}}
+            for i in range(len(rows))
+        ]
+    elif kind in {"sales", "purchase", "inventory", "coa"}:
+        roles = {field["source_column"]: field["role"] for field in fields if field.get("role")}
+        _check_monetary_bindings(rows, roles, file_id, version)
+        records = _extract_accounting_rows(kind, rows, roles, file_id)
+    else:
+        raise ValueError("An unresolved file interpretation cannot be extracted.")
+
+    for record in records:
+        source = rows[record["row_number"]]
+        record["normalized_data"]["ontology"] = {
+            "entity_key": interpretation["entity_key"],
+            "version": version,
+            "attributes": {field["attribute"]: source.get(field["source_column"]) for field in fields},
+        }
+    return records
 
 
 def _apply_mapping(row: Dict, mapping: Dict[str, str]) -> Dict:

@@ -12,57 +12,23 @@ Repo: <https://github.com/pkrupatiwittayakul-coder/sme-financial-ai>
 
 | # | Sequence | Status | Owner | What happens |
 |---|---|---|---|---|
-| 1 | **LLM Entity Designer** | ✅ Live | Claude API | Receives raw column headers + sample rows for each uploaded file and designs the entities. Every entity carries an **objective** (why the data exists), a **department owner**, **data constraints**, and proposed **relationships** to other entities. |
-| 2 | **Graph Assembly + Memory** | ✅ Live | Backend | Persists LLM blueprints as `EntityDesign` + `EntityRelationDesign` rows, renders an interactive ontology graph the user can edit, and caches approved designs by `sha1(file_type + sorted_columns)` so repeat uploads are instant and stable. |
+| 1 | **Interpret source data** | Implemented | Claude API + local rules | For each tabular export, propose what one row represents, what each source column means and which columns have an accounting role. The row entity and its attributes can use the company's own vocabulary. |
+| 2 | **Approve and apply the ontology** | Implemented | Company owner + backend | Show source values beside each proposed field. Approved bindings drive record extraction and the graph's row counts. The owner can enable automatic reuse for the same company's matching export layout. |
 | 3 | **Native Validation Agent** | ✅ Live | Claude API + Rules | Uses the **SQ2 ontology** (entity objectives, department owners, constraints, and relationships) as its domain model, then validates the period's actual data against **TFRS / IFRS for SMEs** (Thai Financial Reporting Standards for SMEs). Runs two layers: (1) deterministic rule checks anchored to TFRS sections (revenue recognition §23, inventory valuation §13, cut-off, completeness, classification) using the ontology's entity metadata as assumptions about what each data entity *means*; (2) an LLM reasoning layer that feeds the full ontology graph + deterministic findings to Claude, which reasons about structural and standard-level compliance issues the rule layer cannot catch. Each finding carries a severity, TFRS section reference, affected entity keys from the ontology, evidence rows, confidence score, and a recommended fix. Findings persist in `agent_validations` and can be acknowledged, dismissed, or marked fixed. |
 | 4 | **Predictive Report** | Implemented | Posted journal data | The in-app report shows inventory and working-capital movements, daily reversals, source evidence and data-quality flags. A seven-day scenario is available when the recent posting history meets the coverage and validation checks. |
 | 5 | **Deep LLM Interaction** | 🔶 Foundation built | Claude API | Evidence-backed Q&A chat over the company's own books. The agent loads the income statement, trial balance, SQ3 validation findings, and importance-scored records as grounded context before every query — so answers are anchored to real numbers, not hallucinated. Persists `ChatSession` + `ChatMessage` history per period. Full deep-agent capabilities (multi-turn reasoning, cross-period comparison, drill-down) are planned for the next build cycle. |
 
-After SQ1 + SQ2 approval, the standard pipeline runs: extract → validate → score → post journals → generate statements.
+## How a file becomes a financial record
 
----
+1. The engine saves the source rows. It checks for a trusted company template or proposes an interpretation from headers and sample values. With no model key, precise local rules handle familiar layouts and unfamiliar inputs remain available for review.
+2. Each binding identifies an original column, its business meaning and an optional accounting role. A field can have meaning without affecting the ledger. For example, a cold-chain inspection score stays on an operational record.
+3. An unfamiliar proposal waits for approval. A reviewer can change the row entity, assign or remove accounting roles and inspect the source values. A pending upload preserves the previously issued statement.
+4. Approved bindings produce source-linked, versioned records. The deterministic posting rules handle supported sales, purchase and inventory events. Chart-of-accounts rows supply master data. A custom business concept is recorded without a journal.
+5. The pipeline validates and scores the records, generates journals and statements, and runs the existing SQ3 checks. Correcting an accepted binding rebuilds the period from its original rows. Moving a field from an operational attribute to a sales role can change reported revenue.
 
-## Architecture overview
+A binding is specific to the file by default. An owner can opt into automatic reuse for the same company, source filename family, file format and ordered headers. Conflicting reviewed interpretations suspend automatic reuse for that layout.
 
-```
-Upload (Excel/CSV)
-       │
-       ▼
- ┌─────────────┐
- │  SQ1: LLM   │  entity_designer.py
- │  Entity     │  → designs entities (objective, dept, constraints,
- │  Designer   │    relationships) using Claude
- └──────┬──────┘
-        │ blueprints
-        ▼
- ┌─────────────┐
- │  SQ2: Graph │  graph_assembler.py + design_memory.py
- │  Assembly + │  → EntityDesign + EntityRelationDesign rows
- │  Memory     │  → interactive ontology graph (user-editable)
- └──────┬──────┘  → sha1 memory cache (approved designs re-used instantly)
-        │ approved graph
-        ▼
- ┌─────────────┐
- │  SQ3: TFRS  │  validation_agent.py
- │  Validation │  → uses SQ2 ontology as domain assumptions
- │  Agent      │  → deterministic TFRS rule checks (5 categories)
- └──────┬──────┘  → LLM reasoning over ontology + rules
-        │         → AgentValidation rows (severity, section ref, evidence)
-        │
-        ▼
- ┌────────────────────────────────────────────────┐
- │  Standard pipeline                             │
- │  extract → validate → score → journals →       │
- │  statements (P&L, Balance Sheet, Trial Bal.)   │
- └──────┬─────────────────────────────────────────┘
-        │
-        ├──▶  SQ4: Predictive Report  predictive_report.py
-        │
-        └──▶  SQ5: Deep Chat          chat_agent.py
-                  → grounded Q&A over financials + SQ3 findings
-```
-
----
+For a worked example, upload [the synthetic till export](sample_data/till_export_2026-01.csv) to a fresh test company. Its five headers are internal codes. In this fixture, `FD0` is the transaction date, `M17` is the ticket's catalogue value, `M42` is the amount realized after discounts, `C88` is cost, and `Z09` is the shift code. Choose sales and assign `M42` to `sales_amount` and `C88` to `cost_amount`. The resulting revenue, cost and gross profit are 840, 500 and 340 in the company currency. The integration test also exercises a wrong initial binding and its correction.
 
 ## Repository layout
 
@@ -75,6 +41,7 @@ Upload (Excel/CSV)
 │   │   ├── classify.py               # File type classifier
 │   │   ├── companies.py              # Company + period CRUD
 │   │   ├── entity_design.py          # SQ1 + SQ2 — design + graph API
+│   │   ├── interpretations.py        # Review source samples, approve and replay file meanings
 │   │   ├── ontology.py               # Ontology graph read + confirm
 │   │   ├── pipeline.py               # Full pipeline trigger
 │   │   ├── records.py                # Business record reads
@@ -94,6 +61,8 @@ Upload (Excel/CSV)
 │   │   ├── file_parser.py            # Excel/CSV → DataFrame
 │   │   ├── graph_assembler.py        # SQ2 — graph assembly
 │   │   ├── importance_scorer.py      # Risk-score records
+│   │   ├── interpretation.py         # Validate row concepts, source bindings and accounting roles
+│   │   ├── file_interpretation.py    # Store revisions and company-owned template decisions
 │   │   ├── pipeline_progress.py      # SSE progress stream
 │   │   ├── predictive_report.py      # Daily posted movements and seven-day scenario
 │   │   ├── record_extractor.py       # Extract structured records
@@ -131,6 +100,8 @@ Upload (Excel/CSV)
 | `business_records` | — | Extracted, structured records |
 | `journal_entries` / `journal_lines` | — | Double-entry journal |
 | `financial_statements` / `statement_lines` | — | P&L, balance sheet |
+| `file_interpretations` | SQ1 | Current file meaning, review state and revision |
+| `interpretation_templates` | SQ2 | Company-owned layout decisions and reuse preference |
 | `entity_designs` | SQ1 | LLM-designed entity definitions |
 | `entity_relation_designs` | SQ2 | Relationships between entities |
 | `design_memory` | SQ2 | sha1-keyed approved-design cache |
@@ -157,9 +128,9 @@ uvicorn backend.main:app --reload
 
 1. Sign in and create a company + period.
 2. Drop the Excel files from `sample_data/` onto the dashboard.
-3. Watch **Sequence 1** in the progress panel: Claude designs entities with objectives, department owners, and constraints.
-4. Open **Review ontology graph** — nodes show department badges, objective text, and constraints JSON. Click **Link to…** to draw new relationships manually.
-5. Press **⟳ Re-design** to re-run Claude; **Confirm & post journals** to approve and write to the memory cache.
+3. Open the ontology review and select a file under **File meanings**. Compare the proposed business fields with the source samples.
+4. Choose the accounting treatment, edit the bindings and approve the file. Choose **Operational record only** for a custom concept that should have no effect on the books.
+5. Inspect the resulting entity and its instance count. Use the authenticated records endpoint to inspect its original file, row reference and interpreted attributes.
 6. Open the **Validation** tab and trigger **Sequence 3** — the TFRS agent runs deterministic checks + LLM reasoning and surfaces findings grouped by severity (critical / warning / info). Acknowledge, dismiss, or mark each finding as fixed.
 7. Open **Financial Reports → Predictive Report**. Check the dates covered, inspect the journal evidence, and read the reason if the seven-day scenario is unavailable. This view uses the company currency and works without an AI key.
 8. Open the **Chat** tab to ask the AI questions about your books — every answer is grounded in your actual P&L, trial balance, and SQ3 findings.
@@ -176,7 +147,9 @@ uvicorn backend.main:app --reload
 | `GET` | `/api/design/{period_id}` | Get the assembled graph + memory stats |
 | `PATCH` | `/api/design/entity/{design_id}` | Edit any field on an entity |
 | `POST` | `/api/design/{period_id}/relation` | Add a user-drawn relationship (SQ2) |
-| `POST` | `/api/design/{period_id}/approve` | Approve + write to memory cache |
+| `POST` | `/api/design/{period_id}/approve` | Approve the descriptive diagram |
+| `GET` | `/api/interpretations/{period_id}` | Read per-file proposals, revisions, available roles and source examples |
+| `PUT` | `/api/interpretations/files/{file_id}` | Approve a versioned file meaning, optionally enable template reuse and rebuild the period |
 | `GET` | `/api/companies/{id}/ontology` | Read the ontology graph for a company |
 
 ### SQ3 — TFRS / IFRS for SMEs Validation Agent
