@@ -7,46 +7,46 @@ SQ3 — Validation Agent API
 """
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.database import get_db, Period, AgentValidation
-from backend.services.validation_agent import run_validation_agent
+from backend.database import get_db, Period, AgentValidation, Company
+from backend.api.records import require_owned_period
+from backend.services.auth_service import get_current_user
+from backend.services.ontology_review import lock_period, review_state
+from backend.services.validation_agent import run_validation_agent, summarize_findings
 
 router = APIRouter()
 
 
-def _check_period(db: Session, period_id: int) -> Period:
-    period = db.query(Period).get(period_id)
-    if not period:
-        raise HTTPException(404, "Period not found")
-    return period
-
-
-@router.post("/{period_id}/run")
+@router.post("/{period_id}/run", dependencies=[Depends(require_owned_period)])
 def run_validation(period_id: int, db: Session = Depends(get_db)):
     """Run SQ3 over the period and return the summary + findings."""
-    _check_period(db, period_id)
+    lock_period(db, period_id)
+    state = review_state(db, period_id)
+    if state["status"] != "approved":
+        raise HTTPException(409, {"message": "Approve the current source interpretations and graph before running validation.",
+                                  "review": state})
     result = run_validation_agent(db, period_id)
     if result.get("error"):
         raise HTTPException(400, result["error"])
+    db.commit()
     result["findings"] = _list_findings(db, period_id)
     return result
 
 
-@router.get("/{period_id}")
+@router.get("/{period_id}", dependencies=[Depends(require_owned_period)])
 def get_validation(period_id: int, db: Session = Depends(get_db)):
     """Return persisted SQ3 findings + a recomputed summary for a period."""
-    _check_period(db, period_id)
     findings = _list_findings(db, period_id)
     return {
         "period_id": period_id,
         "findings_total": len(findings),
-        "summary": _summary(findings),
+        "summary": summarize_findings(findings),
+        "review": review_state(db, period_id),
         "findings": findings,
     }
 
@@ -57,8 +57,9 @@ class FindingPatch(BaseModel):
 
 
 @router.patch("/finding/{finding_id}")
-def patch_finding(finding_id: int, patch: FindingPatch, db: Session = Depends(get_db)):
-    f = db.query(AgentValidation).get(finding_id)
+def patch_finding(finding_id: int, patch: FindingPatch, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    f = (db.query(AgentValidation).join(Period, AgentValidation.period_id == Period.id).join(Company)
+         .filter(AgentValidation.id == finding_id, Company.user_id == user.id).one_or_none())
     if not f:
         raise HTTPException(404, "Finding not found")
     fields = patch.model_dump(exclude_unset=True)
@@ -104,30 +105,3 @@ def _list_findings(db: Session, period_id: int):
         "user_notes": r.user_notes or "",
         "created_at": r.created_at.isoformat() if r.created_at else None,
     } for r in rows]
-
-
-def _summary(findings):
-    from collections import defaultdict
-    by_status = defaultdict(int)
-    by_severity = defaultdict(int)
-    by_category = defaultdict(int)
-    open_count = 0
-    for f in findings:
-        by_status[f["status"]] += 1
-        by_severity[f["severity"]] += 1
-        by_category[f["category"]] += 1
-        if f["ack_status"] == "open":
-            open_count += 1
-    fails = by_status.get("fail", 0)
-    warns = by_status.get("warning", 0)
-    passes = by_status.get("pass", 0)
-    total = max(1, fails + warns + passes)
-    score = round((passes + 0.5 * warns) / total * 100, 1)
-    return {
-        "by_status": dict(by_status),
-        "by_severity": dict(by_severity),
-        "by_category": dict(by_category),
-        "open_count": open_count,
-        "compliance_score": score,
-        "verdict": "blocked" if fails else ("review" if warns else "clean"),
-    }

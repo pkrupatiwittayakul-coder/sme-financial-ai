@@ -1,10 +1,12 @@
 """Record extraction, entity resolution, validation, scoring endpoints."""
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from backend.database import (
     get_db, Company, Period, File as FileModel, RawRecord,
-    BusinessRecord, ValidationResult, ImportanceScore, JournalEntry, JournalLine,
+    BusinessRecord, ValidationResult, ImportanceScore, JournalEntry, JournalLine, Entity, Relationship,
 )
 from backend.services.auth_service import get_current_user
 from backend.services.record_extractor import extract_interpreted_records
@@ -63,6 +65,7 @@ def replace_business_records(db: Session, file: FileModel, interpretation, raw_r
 
     # Remove dependent lines before old entry IDs can be reused on a rerun.
     old_ids = select(BusinessRecord.id).where(BusinessRecord.file_id == file.id)
+    db.query(Relationship).filter(Relationship.business_record_id.in_(old_ids)).delete(synchronize_session=False)
     db.query(ValidationResult).filter(ValidationResult.business_record_id.in_(old_ids)).delete(synchronize_session=False)
     db.query(ImportanceScore).filter(
         ImportanceScore.object_type.in_(["SalesTransaction", "SupplierInvoice", "InventoryMovement", "ChartOfAccount", "OntologyRecord"]),
@@ -89,8 +92,8 @@ def _process_reviewed_period(db, period_id):
     from backend.api.pipeline import run_pipeline_internal
 
     result = run_pipeline_internal(period_id, db)
-    if result.get("status") == "needs_interpretation":
-        raise HTTPException(409, {"message": result["warning"], "pending_file_ids": result["pending_file_ids"]})
+    if result.get("status") in {"needs_interpretation", "needs_ontology_approval"}:
+        raise HTTPException(409, {"status": result["status"], "message": result["warning"], "pending_file_ids": result["pending_file_ids"]})
     return result
 
 
@@ -117,7 +120,9 @@ def full_process_period(period_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/list/{period_id}", dependencies=[Depends(require_owned_period)])
-def list_records(period_id: int, record_type: str = None, db: Session = Depends(get_db)):
+def list_records(period_id: int, record_type: str = None, db: Session = Depends(get_db),
+                 file_id: int | None = None, entity_key: str | None = None,
+                 offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=500)):
     files = db.query(FileModel).filter(FileModel.period_id == period_id).all()
     file_ids = [f.id for f in files]
     q = (db.query(BusinessRecord, RawRecord.row_number)
@@ -126,7 +131,11 @@ def list_records(period_id: int, record_type: str = None, db: Session = Depends(
          .filter(BusinessRecord.file_id.in_(file_ids)))
     if record_type:
         q = q.filter(BusinessRecord.record_type == record_type)
-    recs = q.order_by(BusinessRecord.file_id, BusinessRecord.id).limit(200).all()
+    if file_id is not None:
+        q = q.filter(BusinessRecord.file_id == file_id)
+    if entity_key:
+        q = q.filter(BusinessRecord.normalized_data["ontology"]["entity_key"].as_string() == entity_key)
+    recs = q.order_by(BusinessRecord.file_id, BusinessRecord.id).offset(offset).limit(limit).all()
     return [
         {"id": r.id, "record_type": r.record_type, "date": r.date, "file_id": r.file_id,
          "raw_record_id": r.raw_record_id, "source_row": row_number + 1 if row_number is not None else None,
@@ -146,3 +155,42 @@ def get_validations(period_id: int, status: str = None, db: Session = Depends(ge
          "severity": r.severity, "message": r.message, "record_id": r.business_record_id}
         for r in results
     ]
+
+
+@router.get("/{period_id}/source/{raw_record_id}", dependencies=[Depends(require_owned_period)])
+def source_row(period_id: int, raw_record_id: int, db: Session = Depends(get_db),
+               offset: Annotated[int, Query(ge=0)] = 0,
+               limit: Annotated[int, Query(ge=1, le=500)] = 100):
+    row = (db.query(RawRecord, FileModel).join(FileModel, FileModel.id == RawRecord.file_id)
+           .filter(RawRecord.id == raw_record_id, FileModel.period_id == period_id).first())
+    if row is None:
+        raise HTTPException(404, "Source row not found")
+    raw, file = row
+    record = db.query(BusinessRecord).filter_by(file_id=file.id, raw_record_id=raw.id).first()
+    links = []
+    if record is not None:
+        source, target = aliased(Entity), aliased(Entity)
+        edges = (db.query(Relationship, source, target).join(source, source.id == Relationship.source_entity_id)
+                 .join(target, target.id == Relationship.target_entity_id)
+                 .filter(source.period_id == period_id, target.period_id == period_id,
+                         (Relationship.business_record_id == record.id) |
+                         (source.attributes["raw_record_id"].as_integer() == raw.id) |
+                         (target.attributes["raw_record_id"].as_integer() == raw.id)).order_by(Relationship.id))
+        def endpoint(entity):
+            details = {"type": entity.entity_type, "name": entity.entity_name, **(entity.attributes or {})}
+            if details.get("raw_record_id") is not None:
+                details["source_url"] = f"/api/records/{period_id}/source/{details['raw_record_id']}"
+            return details
+
+        for edge, left, right in edges.offset(offset).limit(limit + 1):
+            links.append({"type": edge.relationship_type, "evidence": edge.evidence,
+                          "source": endpoint(left), "target": endpoint(right)})
+    sheet = file.sheet
+    number = raw.row_number + 1 if raw.row_number is not None else None
+    return {"period_id": period_id, "file_id": file.id, "raw_record_id": raw.id,
+            "filename": sheet.original_filename if sheet else file.filename,
+            "sheet_name": sheet.sheet_name if sheet else None, "source_row": number,
+            "worksheet_row": number + 1 if number is not None and sheet and sheet.sheet_name else None,
+            "raw_data": raw.raw_data, "record_id": record.id if record else None,
+            "ontology": (record.normalized_data or {}).get("ontology") if record else None,
+            "relationships": links[:limit], "next_offset": offset + limit if len(links) > limit else None}

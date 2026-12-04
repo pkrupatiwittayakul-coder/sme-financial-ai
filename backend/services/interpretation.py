@@ -91,6 +91,14 @@ def fallback_interpretation(file_type, columns):
     entity_key, description = ROW_ENTITIES.get(kind, (
         "UnresolvedRow", "The source columns do not establish what one row represents. Review the sample values.",
     ))
+    bank_fields = {column.strip().casefold().replace(" ", "_") for column in columns}
+    bank_statement = (file_type == "bank" and {"transaction_date", "bank_ref"} <= bank_fields
+                      and bool(bank_fields & {"running_balance", "account_no"})
+                      and bool(bank_fields & {"debit_amount", "credit_amount"}))
+    if bank_statement:
+        entity_key, kind = "BankStatementLine", "custom"
+        description = ("A bank-reported movement identified by its transaction date and bank reference. "
+                       "Use the recorded debit, credit and balance as reconciliation evidence.")
     used = set(recognized.values()) if kind != "unknown" else set()
     fields = []
     for index, column in enumerate(columns, start=1):
@@ -104,8 +112,10 @@ def fallback_interpretation(file_type, columns):
             while attribute in used:
                 attribute += "_"
             used.add(attribute)
-        fields.append({"source_column": column, "attribute": attribute, "role": role,
-                       "description": f"Recognized {role.replace('_', ' ')} column." if role else "Source field; meaning unconfirmed."})
+        description_hint = f"Recognized {role.replace('_', ' ')} column." if role else "Source field; meaning unconfirmed."
+        if bank_statement:
+            description_hint = f"Bank statement field supplied as {column}."
+        fields.append({"source_column": column, "attribute": attribute, "role": role, "description": description_hint})
     return {"entity_key": entity_key, "record_kind": kind, "description": description, "fields": fields}
 
 

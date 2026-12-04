@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from backend.api.pipeline import run_pipeline_internal
+from backend.api.entity_design import approve_design
 from backend.api.records import extract_business_records, full_process_period
 from backend.services.record_extractor import extract_coa_records, extract_sales_records, parse_posting_date
 from backend.services.validation_engine import validate_records
@@ -38,6 +39,9 @@ class RepostingTests(unittest.TestCase):
         self.db.add_all(ColumnMapping(file_id=file.id, raw_column=key, standard_field=key, approved=1) for key in row)
         self.period_id, self.file_id = period.id, file.id
         self.db.commit()
+        proposal = run_pipeline_internal(self.period_id, self.db)
+        self.assertEqual(proposal["status"], "needs_ontology_approval")
+        approve_design(self.period_id, db=self.db, period=period)
 
     def assert_single_sale(self):
         self.assertEqual(1, self.db.query(JournalEntry).count())

@@ -85,6 +85,14 @@ class OntologyFlowTests(TestCase):
         return self.client.put(f"/api/interpretations/files/{rev['file_id']}", headers=headers or self.headers,
                                json={"version": rev["version"], "interpretation": meaning})
 
+    def confirm(self, upload):
+        period = upload["period_id"]
+        review = self.client.get(f"/api/design/{period}", headers=self.headers).json()["review"]
+        result = self.client.post(f"/api/design/{period}/approve", headers=self.headers,
+                                  json={"signature": review["signature"]})
+        result.raise_for_status()
+        return result.json()
+
     def assert_no_postings(self, period):
         with self.sessions() as db:
             self.assertEqual(db.query(JournalEntry).filter_by(period_id=period).count(), 0)
@@ -130,12 +138,16 @@ class OntologyFlowTests(TestCase):
             self.assert_no_postings(upload["period_id"])
 
         self.submit(review, meaning).raise_for_status()
+        self.assert_no_postings(upload["period_id"])
+        self.confirm(upload)
         self.assert_sale(upload, 1200)
         corrected = deepcopy(meaning)
         corrected["fields"][1]["role"] = None
         corrected["fields"][2]["role"] = "sales_amount"
         approved = self.file_review(upload)
         self.submit(approved, corrected).raise_for_status()
+        self.assert_sale(upload, 1200)
+        self.confirm(upload)
         self.assert_sale(upload, 840)
         self.assertEqual(self.submit(review, meaning).status_code, 409)
         self.assert_sale(upload, 840)
@@ -143,6 +155,7 @@ class OntologyFlowTests(TestCase):
     def test_reclassifying_financial_rows_clears_the_previous_statement(self):
         upload = self.upload()
         self.submit(self.file_review(upload), till_meaning()).raise_for_status()
+        self.confirm(upload)
         self.assert_sale(upload, 1200)
         correction = till_meaning()
         correction.update(record_kind="custom", entity_key="SalesTransaction",
@@ -150,6 +163,7 @@ class OntologyFlowTests(TestCase):
         for binding in correction["fields"]:
             binding["role"] = None
         self.submit(self.file_review(upload), correction).raise_for_status()
+        self.confirm(upload)
         self.assert_no_postings(upload["period_id"])
         self.assertEqual(self.client.get(f"/api/statements/income/{upload['period_id']}",
                                          headers=self.headers).status_code, 404)
@@ -162,6 +176,7 @@ class OntologyFlowTests(TestCase):
         upload = self.upload()
         meaning = till_meaning()
         self.submit(self.file_review(upload), meaning).raise_for_status()
+        self.confirm(upload)
         approved = self.file_review(upload)
         bad = deepcopy(meaning)
         bad["fields"][1]["role"] = None
@@ -197,6 +212,7 @@ class OntologyFlowTests(TestCase):
                        field("F02", "inspection_score", None, "Inspection score out of 100")],
         }
         self.submit(review, meaning).raise_for_status()
+        self.confirm(upload)
         graph = self.client.get(f"/api/companies/{self.company}/ontology", headers=self.headers)
         graph.raise_for_status()
         nodes = {node["id"]: node for node in graph.json()["nodes"]}
@@ -221,6 +237,7 @@ class OntologyFlowTests(TestCase):
     def test_unresolved_upload_preserves_prior_approved_statement(self):
         familiar = b"date,branch_id,sku_id,sales_amount,cost_amount\n2026-01-07,B1,K2,150,50\n"
         first = self.upload(familiar, name="sales.csv")
+        self.confirm(first)
         pending = self.upload()
         self.assertEqual(pending["period_id"], first["period_id"])
         self.assertEqual(pending["pending_file_ids"], [pending["file_id"]])
@@ -246,3 +263,127 @@ class OntologyFlowTests(TestCase):
         second = self.upload(company=second_company)
         self.assertEqual(self.file_review(second)["status"], "proposed")
         self.assert_no_postings(second["period_id"])
+
+    def test_graph_move_keeps_approval_and_rejection_blocks_row_while_old_books_survive(self):
+        upload = self.upload()
+        period = upload["period_id"]
+        self.submit(self.file_review(upload), till_meaning()).raise_for_status()
+        first = self.confirm(upload)
+        graph_url = f"/api/design/{period}"
+        graph = self.client.get(graph_url, headers=self.headers).json()
+        till = next(node for node in graph["graph"]["nodes"] if node["id"] == "DailyTillEvent")
+        node_url = f"/api/design/entity/{till['design_id']}"
+        self.client.patch(node_url, headers=self.headers, json={"position_x": 77}).raise_for_status()
+        self.assertEqual(self.client.get(graph_url, headers=self.headers).json()["review"], first["review"])
+        second = self.confirm(upload)
+        self.assertTrue(second["already_approved"])
+        self.client.patch(node_url, headers=self.headers, json={"status": "rejected"}).raise_for_status()
+        blocked = self.client.get(graph_url, headers=self.headers).json()
+        self.assertEqual(blocked["review"]["pending_file_ids"], [upload["file_id"]])
+        self.assertNotIn("DailyTillEvent", [node["id"] for node in blocked["graph"]["nodes"]])
+        self.assertEqual(self.client.post(graph_url + "/approve", headers=self.headers).status_code, 409)
+        self.assert_sale(upload, 1200)
+
+    def test_failed_publication_keeps_previous_approval_and_ledger(self):
+        upload = self.upload()
+        period = upload["period_id"]
+        meaning = till_meaning()
+        self.submit(self.file_review(upload), meaning).raise_for_status()
+        self.confirm(upload)
+        meaning["fields"][1]["role"] = None
+        meaning["fields"][2]["role"] = "sales_amount"
+        self.submit(self.file_review(upload), meaning).raise_for_status()
+        with patch("backend.api.pipeline.run_validation_agent", side_effect=RuntimeError("test failure")):
+            with self.assertRaisesRegex(RuntimeError, "test failure"):
+                self.confirm(upload)
+        self.assert_sale(upload, 1200)
+        review = self.client.get(f"/api/design/{period}", headers=self.headers).json()["review"]
+        self.assertEqual(review["status"], "needs_ontology_approval")
+        self.confirm(upload)
+        self.assert_sale(upload, 840)
+
+    def test_trusted_layout_restores_reviewed_constraints_in_a_new_period_but_waits_to_post(self):
+        upload = self.upload(name="ledgerX_2026-01.csv")
+        meaning = till_meaning()
+        rev = self.file_review(upload)
+        self.client.put(f"/api/interpretations/files/{rev['file_id']}", headers=self.headers,
+                        json={"version": rev["version"], "interpretation": meaning,
+                              "auto_apply": True}).raise_for_status()
+        graph = self.client.get(f"/api/design/{upload['period_id']}", headers=self.headers).json()["graph"]
+        node = next(n for n in graph["nodes"] if n["id"] == "DailyTillEvent")
+        config = {"objective": "Review the shift settlement.", "constraints": {"required": ["shift_code"]}}
+        self.client.patch(f"/api/design/entity/{node['design_id']}", headers=self.headers, json=config).raise_for_status()
+        self.confirm(upload)
+
+        period = self.client.post(f"/api/companies/{self.company}/periods", headers=self.headers,
+                                  json={"label": "February", "start_date": "2026-02-01",
+                                        "end_date": "2026-02-28"}).json()
+        response = self.client.post("/api/upload/auto", headers=self.headers,
+                                    data={"company_id": self.company, "period_id": period["id"]},
+                                    files={"file": ("ledgerX_2026-02.csv", EXPORT, "text/csv")})
+        response.raise_for_status()
+        self.assertEqual(response.json()["status"], "needs_ontology_approval")
+        graph = self.client.get(f"/api/design/{period['id']}", headers=self.headers).json()["graph"]
+        recalled = next(n for n in graph["nodes"] if n["id"] == "DailyTillEvent")
+        self.assertEqual(recalled["objective"], config["objective"])
+        self.assertEqual(recalled["constraints"], config["constraints"])
+        self.assert_no_postings(period["id"])
+
+    def test_bank_statement_remains_reconciliation_evidence(self):
+        raw = b"transaction_date,bank_ref,debit_amount,credit_amount,running_balance\n2026-01-12,R1,0,900,3600\n"
+        result = self.upload(raw, name="bank_statement.csv")
+        view = self.file_review(result)
+        self.assertEqual(result["status"], "needs_interpretation")
+        self.assertEqual(view["interpretation"]["entity_key"], "BankStatementLine")
+        self.submit(view, view["interpretation"]).raise_for_status()
+        self.confirm(result)
+        self.assert_no_postings(result["period_id"])
+        with self.sessions() as db:
+            record = db.query(BusinessRecord).filter_by(file_id=result["file_id"]).one()
+            attrs = record.normalized_data["ontology"]["attributes"]
+            self.assertEqual((attrs["bank_ref"], float(attrs["credit_amount"])), ("R1", 900.0))
+
+    def test_posted_account_links_only_to_a_unique_reviewed_chart_row(self):
+        sale = self.upload(b"date,sku_id,sales_amount,cost_amount\n2026-01-07,S,120,30\n", name="sales.csv")
+        chart = self.upload(b"account_code,account_name,account_type\n"
+                            b"4000,Owner revenue description,Liability\n"
+                            b"1100,Cash A,Asset\n1100,Cash B,Asset\n", name="chart_of_accounts.csv")
+        self.confirm(chart)
+        with self.sessions() as db:
+            sales_raw = db.query(RawRecord).filter_by(file_id=sale["file_id"]).one().id
+            chart_raw = db.query(RawRecord).filter_by(file_id=chart["file_id"], row_number=0).one().id
+            line = db.query(JournalLine).filter_by(account_code="4000").one()
+            self.assertEqual(line.credit, 120)
+            self.assertNotEqual(line.account_name, "Owner revenue description")
+
+        base = f"/api/records/{sale['period_id']}/source/"
+        source = self.client.get(base + str(sales_raw), headers=self.headers).json()
+        accounts = {link["target"]["account_code"]: link["target"] for link in source["relationships"]
+                    if link["type"] == "posts_to"}
+        self.assertEqual(accounts["4000"]["raw_record_id"], chart_raw)
+        self.assertEqual(accounts["4000"]["file_id"], chart["file_id"])
+        master = self.client.get(accounts["4000"]["source_url"], headers=self.headers).json()
+        self.assertEqual(master["raw_data"]["account_name"], "Owner revenue description")
+        self.assertNotIn("raw_record_id", accounts["1100"])  # ambiguous
+        self.assertNotIn("raw_record_id", accounts["1300"])  # unmatched
+
+    def test_rejected_posting_link_must_be_reconciled_with_the_source_treatment(self):
+        raw = b"date,sku_id,sales_amount,cost_amount\n2026-01-07,S1,90,60\n"
+        upload = self.upload(raw, name="sales.csv")
+        period = upload["period_id"]
+        self.confirm(upload)
+        graph_url = f"/api/design/{period}"
+        graph = self.client.get(graph_url, headers=self.headers).json()["graph"]
+        generates = next(e for e in graph["edges"] if e["label"] == "generates")
+        self.client.delete(f"/api/design/relation/{generates['rel_id']}", headers=self.headers).raise_for_status()
+        rejected = self.client.post(graph_url + "/approve", headers=self.headers)
+        self.assertEqual(rejected.status_code, 409)
+        self.assertIn("generates", rejected.json()["detail"]["message"])
+        self.assertEqual(rejected.json()["detail"]["pending_file_ids"], [upload["file_id"]])
+        with self.sessions() as db:
+            self.assertEqual(db.query(JournalEntry).filter_by(period_id=period).count(), 1)
+        self.client.post(graph_url + "/relation", headers=self.headers, json={
+            "from_key": generates["from"], "to_key": generates["to"], "label": "generates",
+            "cardinality": generates["card"], "objective": generates["objective"],
+        }).raise_for_status()
+        self.confirm(upload)

@@ -211,7 +211,7 @@ _MONETARY_ROLES = {"sales_amount", "cost_amount", "total_amount", "unit_cost", "
 _THOUSANDS = re.compile(r"^[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?$")
 
 
-def _check_monetary_bindings(rows, roles, file_id, version):
+def validate_monetary_bindings(rows, roles, file_id, version):
     monetary = [(column, role) for column, role in roles.items() if role in _MONETARY_ROLES]
     for index, row in enumerate(rows, start=1):
         for column, role in monetary:
@@ -235,7 +235,7 @@ def extract_interpreted_records(interpretation, rows, file_id, version):
         ]
     elif kind in {"sales", "purchase", "inventory", "coa"}:
         roles = {field["source_column"]: field["role"] for field in fields if field.get("role")}
-        _check_monetary_bindings(rows, roles, file_id, version)
+        validate_monetary_bindings(rows, roles, file_id, version)
         records = _extract_accounting_rows(kind, rows, roles, file_id)
     else:
         raise ValueError("An unresolved file interpretation cannot be extracted.")
@@ -245,6 +245,8 @@ def extract_interpreted_records(interpretation, rows, file_id, version):
         record["normalized_data"]["ontology"] = {
             "entity_key": interpretation["entity_key"],
             "version": version,
+            "roles": {f["source_column"]: {"attribute": f["attribute"], "role": f["role"]}
+                      for f in fields if f.get("role")},
             "attributes": {field["attribute"]: source.get(field["source_column"]) for field in fields},
         }
     return records

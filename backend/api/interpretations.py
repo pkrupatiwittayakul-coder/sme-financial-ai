@@ -1,12 +1,15 @@
 """Review what each source row and column means for the owner's reporting period."""
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.database import Company, File, FileInterpretation, InterpretationTemplate, Period, RawRecord, User, get_db
 from backend.services.auth_service import get_current_user
-from backend.services.file_interpretation import approve_interpretation
+from backend.services.file_interpretation import approve_interpretation, validate_source_values
+from backend.services.ontology_review import lock_period
+from backend.services.graph_assembler import persist_design
+from backend.services.entity_designer import design_from_interpretation
 from backend.services.interpretation import ROLE_OPTIONS, fallback_interpretation
 
 router = APIRouter()
@@ -64,7 +67,7 @@ def approve_file(file_id: int, approval: Approval, db: Session = Depends(get_db)
     # Acquire the period before applying a correction so two concurrent rebuilds
     # cannot post from different versions. This also starts a real SQLite write
     # transaction before the pipeline's internally committing session/savepoint.
-    db.execute(update(Period).where(Period.id == file.period_id).values(status=Period.status))
+    lock_period(db, file.period_id)
     try:
         row = approve_interpretation(db, file, columns, approval.version, approval.interpretation,
                                      auto_apply=approval.auto_apply)
@@ -72,6 +75,13 @@ def approve_file(file_id: int, approval: Approval, db: Session = Depends(get_db)
         raise HTTPException(422, str(exc)) from exc
     if row is None:
         raise HTTPException(409, "The interpretation changed. Reload the file before approving.")
+    try:
+        validate_source_values(db, file, row)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(422, f"{file.filename}: {exc}") from exc
+    persist_design(db, file.period_id, design_from_interpretation(row.payload, file.id),
+                   source="interpretation", file_id=file.id, replace=False)
     template = db.get(InterpretationTemplate, (file.period.company_id, row.signature))
     response = _file_view(file, samples, row, template)
 

@@ -10,17 +10,19 @@ from sqlalchemy.orm import Session
 from backend.database import DesignMemory
 
 
-def _fingerprint(file_type: str, columns: List[str]) -> str:
+def _fingerprint(file_type: str, columns: List[str], scope: Optional[str] = None) -> str:
     sig_cols = sorted([str(c).strip().lower() for c in columns if c])
     raw = f"{(file_type or '').lower()}|{'|'.join(sig_cols)}"
+    if scope:
+        raw = f"{scope}|{raw}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
 def lookup(
-    db: Session, file_type: str, columns: List[str], user_id: Optional[int] = None
+    db: Session, file_type: str, columns: List[str], user_id: Optional[int] = None, *, scope: Optional[str] = None
 ) -> Optional[Dict]:
     """Return cached design payload if a matching fingerprint exists."""
-    fp = _fingerprint(file_type, columns)
+    fp = _fingerprint(file_type, columns, scope)
     if user_id is None:
         return None
     row = db.query(DesignMemory).filter_by(fingerprint=fp, user_id=user_id).first()
@@ -28,7 +30,7 @@ def lookup(
         return None
     row.hit_count = (row.hit_count or 0) + 1
     row.last_used = datetime.utcnow()
-    db.commit()
+    db.flush()
     return _decorate(row)
 
 
@@ -38,9 +40,10 @@ def remember(
     columns: List[str],
     payload: Dict,
     user_id: Optional[int] = None,
+    *, scope: Optional[str] = None,
 ) -> DesignMemory:
     """Persist (or update) an approved design under the input's fingerprint."""
-    fp = _fingerprint(file_type, columns)
+    fp = _fingerprint(file_type, columns, scope)
     cols_sig = json.dumps(sorted([str(c).strip().lower() for c in columns if c]))
     row = (
         db.query(DesignMemory)
@@ -64,7 +67,7 @@ def remember(
             created_at=datetime.utcnow(),
         )
         db.add(row)
-    db.commit()
+    db.flush()
     db.refresh(row)
     return row
 
